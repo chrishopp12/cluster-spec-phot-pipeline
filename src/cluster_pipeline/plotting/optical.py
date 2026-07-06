@@ -44,7 +44,7 @@ import matplotlib.patheffects as path_effects
 from matplotlib.lines import Line2D
 from astropy.io import fits
 from astropy.wcs import WCS
-from scipy.ndimage import gaussian_filter
+from scipy.ndimage import binary_erosion, gaussian_filter
 
 from cluster_pipeline.utils import pop_prefixed_kwargs
 from cluster_pipeline.utils.coordinates import arcsec_to_pixel_std
@@ -65,6 +65,8 @@ from cluster_pipeline.plotting.common import (
 from cluster_pipeline.constants import (
     DEFAULT_PSF_ARCSEC,
     DEFAULT_CONTOUR_LEVELS,
+    DEFAULT_XRAY_ARCHIVAL_CONTOUR_LEVELS,
+    DEFAULT_XRAY_ARCHIVAL_PSF_ARCSEC,
     DEFAULT_BANDWIDTH,
     DEFAULT_KDE_GRID_SIZE,
     DEFAULT_LEGEND_LOC,
@@ -81,6 +83,83 @@ from cluster_pipeline.constants import (
 
 if TYPE_CHECKING:
     from cluster_pipeline.models.cluster import Cluster
+
+
+def _resolve_xray_contour_params(
+    user_levels,
+    user_psf,
+    cluster,
+    header,
+    fallback_levels: tuple[float, float, float] = DEFAULT_CONTOUR_LEVELS,
+    fallback_psf: float = DEFAULT_PSF_ARCSEC,
+) -> tuple[tuple[float, float, float], float]:
+    """Resolve X-ray contour levels and smoothing FWHM for an image.
+
+    Precedence (levels and psf resolved independently):
+      1. Explicit user override (``xray_levels`` / ``xray_psf`` kwargs)
+      2. A per-cluster value tuned away from the package default
+      3. Mission-specific archival defaults, when the image carries an
+         ``ARCHMISS`` provenance card (archival counts images need higher
+         floors / heavier smoothing than the exposure-corrected official
+         products the stock defaults were tuned on)
+      4. The cluster value / package default
+
+    Parameters
+    ----------
+    user_levels : tuple or None
+        Explicit (n_std_bottom, n_std_top, n_levels) override.
+    user_psf : float or None
+        Explicit smoothing FWHM override (arcsec).
+    cluster : Cluster or None
+        Cluster carrying ``contour_levels`` and ``psf``.
+    header : astropy.io.fits.Header or None
+        Header of the X-ray image (checked for ``ARCHMISS``).
+    fallback_levels, fallback_psf
+        Final fallbacks (the ``add_xray_contours`` parameter defaults).
+
+    Returns
+    -------
+    (levels, psf) : tuple
+        Resolved 3-tuple of contour levels and smoothing FWHM in arcsec.
+    """
+    mission = ""
+    if header is not None:
+        mission = str(header.get("ARCHMISS", "")).strip().upper()
+
+    # --- Levels ---
+    cluster_levels = None
+    if cluster is not None and hasattr(cluster, "contour_levels"):
+        cl = cluster.contour_levels
+        if isinstance(cl, (tuple, list)) and len(cl) == 3:
+            cluster_levels = tuple(cl)
+        else:
+            print(f"[WARNING] cluster.contour_levels is not a valid 3-tuple: {cl!r}")
+
+    if user_levels is not None and isinstance(user_levels, tuple) and len(user_levels) == 3:
+        contour_levels = user_levels
+    elif cluster_levels is not None and cluster_levels != tuple(DEFAULT_CONTOUR_LEVELS):
+        contour_levels = cluster_levels
+    elif mission in DEFAULT_XRAY_ARCHIVAL_CONTOUR_LEVELS:
+        contour_levels = DEFAULT_XRAY_ARCHIVAL_CONTOUR_LEVELS[mission]
+    elif cluster_levels is not None:
+        contour_levels = cluster_levels
+    else:
+        contour_levels = fallback_levels
+
+    # --- PSF ---
+    cluster_psf = getattr(cluster, "psf", None) if cluster is not None else None
+    if user_psf is not None:
+        contour_psf = user_psf
+    elif cluster_psf is not None and cluster_psf != DEFAULT_PSF_ARCSEC:
+        contour_psf = cluster_psf
+    elif mission in DEFAULT_XRAY_ARCHIVAL_PSF_ARCSEC:
+        contour_psf = DEFAULT_XRAY_ARCHIVAL_PSF_ARCSEC[mission]
+    elif cluster_psf is not None:
+        contour_psf = cluster_psf
+    else:
+        contour_psf = fallback_psf
+
+    return tuple(contour_levels), contour_psf
 
 
 def add_xray_contours(
@@ -145,6 +224,15 @@ def add_xray_contours(
     - Uses Gaussian kernel smoothing based on PSF.
     - Namespaced kwargs enable flexible control in pipeline or multi-overlay figures.
     - Contour levels are calculated with respect to the optical FOV using `define_contours_fov`.
+    - Archival quick-look images (identified by their ``ARCHMISS`` header card)
+      get mission-specific default levels/smoothing unless the cluster's
+      ``contour_levels``/``psf`` were tuned away from the package defaults
+      (see ``_resolve_xray_contour_params``), and their contour floor is
+      anchored at the background median rather than the 1st percentile
+      (their zeroed exterior pins p1 to ~0). When the image is also
+      exposure-flattened (``ARCHEXPC``), the floor statistics are computed
+      on the detector interior only, so sigma measures field noise instead
+      of the footprint-vs-sky mixture.
     """
 
     # Namespaced kwarg overrides (xray_* takes precedence if supplied)
@@ -156,35 +244,45 @@ def add_xray_contours(
     linewidth = xray_kwargs.pop('linewidth', linewidth)
     linewidth = xray_kwargs.pop('linewidths', linewidth)
 
-    # Levels: user override > cluster > default
-    if user_levels is not None and isinstance(user_levels, tuple) and len(user_levels) == 3:
-        contour_levels = user_levels
-    elif cluster is not None and hasattr(cluster, "contour_levels"):
-        cl = cluster.contour_levels
-        if isinstance(cl, (tuple, list)) and len(cl) == 3:
-            contour_levels = tuple(cl)
-        else:
-            print(f"[WARNING] cluster.contour_levels is not a valid 3-tuple: {cl!r}")
-            contour_levels = levels
-    else:
-        contour_levels = levels
-
-    # PSF: user override > cluster > default
-    if user_psf is not None:
-        contour_psf = user_psf
-    elif cluster is not None and hasattr(cluster, "psf"):
-        contour_psf = cluster.psf
-    else:
-        contour_psf = psf
-
-    # Load X-ray data and WCS
+    # Load X-ray data and WCS (header first: archival provenance informs defaults)
+    xray_header = fits.getheader(xray_fits_file)
     xray_data = fits.getdata(xray_fits_file)
-    wcs_xray = WCS(fits.getheader(xray_fits_file), naxis=2)
+    wcs_xray = WCS(xray_header, naxis=2)
+
+    # Levels/PSF: user override > tuned cluster > archival mission default > default
+    contour_levels, contour_psf = _resolve_xray_contour_params(
+        user_levels, user_psf, cluster, xray_header,
+        fallback_levels=levels, fallback_psf=psf,
+    )
+
+    # Archival counts images: anchor the floor at the background median.
+    # Their zeroed-off-detector exterior pins the 1st percentile to ~0 once
+    # re-smoothing bleeds tiny positives into it, so the p1 anchor degenerates
+    # to "n sigma above zero" (severe under-flooring on exposure-flattened
+    # fields). Official products keep the p1 anchor their tuned levels expect.
+    is_archival = bool(str(xray_header.get("ARCHMISS", "")).strip())
+    contour_anchor = "median" if is_archival else "p1"
+
+    kernel_std = arcsec_to_pixel_std(contour_psf, wcs_xray)
+
+    # Exposure-flattened archival images (ARCHEXPC) have a genuinely flat
+    # interior, so the floor sigma is measured on the detector interior only:
+    # including the smoothing bleed outside the footprint turns sigma into a
+    # footprint-vs-sky mixture that scales with frame fill, not noise, and
+    # over-floors low-contrast merger envelopes. The unsmoothed prepared
+    # image is exactly zero off-detector, which identifies the interior;
+    # erode past the re-smoothing bleed so edge roll-off doesn't bias it.
+    stat_mask = None
+    if is_archival and bool(xray_header.get("ARCHEXPC", False)):
+        interior = binary_erosion(xray_data > 0, iterations=int(3 * kernel_std) + 1)
+        if interior.sum() >= 100:
+            stat_mask = interior
 
     # Smooth X-ray data and define contour levels
-    kernel_std = arcsec_to_pixel_std(contour_psf, wcs_xray)
     xray_smoothed = smoothing(xray_data, kernel_std)
-    xray_levels = define_contours_fov( xray_smoothed, optical_data, wcs_optical, wcs_xray, contour_levels)
+    xray_levels = define_contours_fov(xray_smoothed, optical_data, wcs_optical, wcs_xray,
+                                      contour_levels, anchor=contour_anchor,
+                                      stat_mask=stat_mask)
 
     # Plot contours
     contour_artist = ax.contour(
@@ -483,6 +581,8 @@ def define_contours_fov(
         contour_wcs: WCS,
         levels: tuple[float, float, float],
         pedestal: float | None = None,
+        anchor: str = "p1",
+        stat_mask: np.ndarray | None = None,
         logspace: bool = False,
         verbose: bool = False
     ) -> np.ndarray:
@@ -502,7 +602,20 @@ def define_contours_fov(
     levels : tuple[float, float, float]
         Tuple containing (min_level, max_level, num_levels) for contour definition.
     pedestal : float | None, optional
-        If provided, overrides the mean intensity for contour definition.
+        If provided, overrides the anchor intensity for contour definition.
+    anchor : {"p1", "median"}, optional
+        Statistic the contour floor is measured from: the 1st percentile of
+        valid pixels (default, matches the official exposure-corrected
+        products the stock levels were tuned on) or the median. Use
+        ``"median"`` for images with a flat background (e.g. exposure-
+        flattened archival images), where the floor becomes an honest
+        "n sigma above background".
+    stat_mask : np.ndarray or None, optional
+        Boolean mask restricting the floor statistics (median/sigma/p1) to
+        these pixels — e.g. the true detector interior, excluding the
+        near-zero smoothing bleed outside the footprint that otherwise
+        inflates sigma into a footprint-vs-sky mixture statistic. The
+        contour ceiling (max in the optical FoV) is unaffected.
     logspace : bool, optional
         If True, uses logarithmic spacing for contour levels.
     verbose : bool, optional
@@ -567,13 +680,20 @@ def define_contours_fov(
         raise ValueError("No X-ray data falls within the optical field of view.")
 
     exposure_mask = np.isfinite(z) & (z > 0)
+    if stat_mask is not None:
+        exposure_mask &= stat_mask
     z_valid = z[exposure_mask]
     if z_valid.size == 0:
         raise ValueError("No valid (finite, non-zero) X-ray exposure pixels.")
     med = float(np.median(z_valid))
     mad = float(np.median(np.abs(z_valid - med)))
     std = 1.4826 * mad
-    pmin = float(np.percentile(z_valid, 1.0))
+    if anchor == "median":
+        pmin = med
+    elif anchor == "p1":
+        pmin = float(np.percentile(z_valid, 1.0))
+    else:
+        raise ValueError(f"Unknown contour anchor {anchor!r} (use 'p1' or 'median').")
 
     z_fov_valid = z_fov[np.isfinite(z_fov) & (z_fov > 0)]
     if z_fov_valid.size == 0:
@@ -589,7 +709,7 @@ def define_contours_fov(
               f"({100*z_valid.size/z.size:.1f}%)")
         print(f"           Median: {med:.4e}")
         print(f"        sigma (1.48·MAD): {std:.4e}")
-        print(f"  pmin (1.0 pct, exposure): {pmin:.4e}")
+        print(f"  floor anchor ({anchor}):  {pmin:.4e}")
         print(f"  pmax (max in FoV):        {pmax:.4e}")
     if pedestal:
         # pedestal override
