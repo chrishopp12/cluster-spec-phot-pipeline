@@ -80,12 +80,14 @@ def _get_optical(cluster):
 
 
 def _xray_or_none(cluster):
-    """Return cluster.xray_file if it exists on disk, else None.
+    """Return the cluster's X-ray image path if one exists, else None.
 
-    Lets optical-only runs skip X-ray contour overlays gracefully.
+    Resolves the official product first, then any cached archival image
+    (never fetches). Lets optical-only runs skip X-ray contour overlays
+    gracefully.
     """
-    path = getattr(cluster, "xray_file", None)
-    return path if path and os.path.isfile(path) else None
+    from cluster_pipeline.xray.archives import resolve_xray_file
+    return resolve_xray_file(cluster, fetch=False, verbose=False)
 
 
 # -- Figures and Plots --

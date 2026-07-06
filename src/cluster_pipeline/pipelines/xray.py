@@ -20,9 +20,12 @@ Requirements:
 Notes:
   - X-ray processing is independent of Stages 1-4. It only needs
     X-ray FITS data and the cluster member catalogs.
-  - If no X-ray FITS file exists, the pipeline skips X-ray image
-    processing and contour generation but can still run subcluster
-    analysis and redshift-based plots.
+  - If no official X-ray FITS file exists, the stage falls back to a
+    quick-look image from the public Chandra/XMM archives (see
+    ``xray/archives.py``; disable with ``xray.archival: false``).
+  - If neither an official nor an archival image is available, the
+    pipeline skips X-ray image processing and contour generation but
+    can still run subcluster analysis and redshift-based plots.
 """
 
 from __future__ import annotations
@@ -54,6 +57,7 @@ from cluster_pipeline.plotting.subclusters import (
     plot_subcluster_regions_and_histograms,
 )
 from cluster_pipeline.plotting.xray import make_plots
+from cluster_pipeline.xray.archives import resolve_xray_file
 
 
 # ====================================================================
@@ -86,23 +90,24 @@ def run_xray_imaging(
     Notes
     -----
     - Redshift processing always runs (GMM fitting, velocity dispersions).
-    - X-ray FITS file expected at ``cluster.xray_file``.
-    - If no X-ray data, skips image processing gracefully.
+    - X-ray FITS file expected at ``cluster.xray_file``; when absent, an
+      archival Chandra/XMM quick-look image is fetched and cached under
+      ``Xray/archival/`` (unless ``xray.archival`` is off).
+    - If no X-ray data at all, skips image processing gracefully.
     """
-    has_xray = os.path.isfile(cluster.xray_file)
-
     # Redshift processing (independent of X-ray)
     print("\n--- Redshift processing ---")
     process_redshifts(cluster, save_plots=save_plots, show_plots=show_plots, verbose=verbose)
 
-    # X-ray image processing (only if FITS exists)
-    if has_xray:
-        print("\n--- X-ray image processing ---")
+    # X-ray image processing: official product, else cached/fetched archival
+    print("\n--- X-ray image processing ---")
+    xray_file = resolve_xray_file(cluster, fetch=True, verbose=verbose)
+    if xray_file is not None:
         if verbose:
-            print(f"  X-ray data: {cluster.xray_file}")
+            print(f"  X-ray data: {xray_file}")
         make_plots(cluster, save_plots=save_plots, show_plots=show_plots)
     else:
-        print(f"\nNo X-ray data at {cluster.xray_file} — skipping image processing")
+        print("  No X-ray data (official or archival) — skipping image processing")
 
 
 def run_subcluster_analysis(

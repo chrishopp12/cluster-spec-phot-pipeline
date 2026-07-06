@@ -32,6 +32,76 @@ DEFAULT_COLOR_TYPE = "gr"        # Color band for red sequence: "gr", "ri", "gi"
 DEFAULT_XRAY_FILENAME = "comb-adaptimsky-400-1100.fits"  # Standard XMM combined image
 DEFAULT_PSF_ARCSEC = 8.0  # PSF smoothing in arcsec
 
+# Archival fallback: when no official X-ray file exists, fetch a quick-look
+# image product from the public Chandra/XMM archives (first-look only)
+DEFAULT_XRAY_ARCHIVAL = True                          # Enable the archival lookup fallback
+DEFAULT_XRAY_ARCHIVAL_PRIORITY = ("xmm", "chandra")   # Mission preference order for the lookup
+DEFAULT_XRAY_ARCHIVAL_RADIUS_ARCMIN = 15.0            # Search radius for covering observations (arcmin)
+DEFAULT_XRAY_ARCHIVAL_SMOOTH_ARCSEC = 8.0             # Gaussian FWHM applied to the sparse archival counts image (arcsec)
+DEFAULT_XRAY_ARCHIVAL_BAND = "soft"                   # XMM energy band: "soft" sums the per-camera 0.5-2 keV
+                                                      # products (cluster emission, ~1/4 the particle bg);
+                                                      # "full" uses the combined 0.2-12 keV OIMAGE (fallback)
+
+# Contour defaults for archival counts images (keyed by ARCHMISS header card).
+# Raw counts images need higher floors / heavier smoothing than the
+# exposure-corrected official products the stock defaults were tuned on;
+# values tuned on A98/A56/A913 (XMM soft band) and A1127 (Chandra). The XMM
+# 12" display smooth is matched to the soft-band count rate (~1/4 of the
+# full-band rate). A per-cluster xray.contour_levels tuned away from
+# DEFAULT_CONTOUR_LEVELS still wins.
+DEFAULT_XRAY_ARCHIVAL_CONTOUR_LEVELS = {
+    "XMM": (3.5, 0.0, 12),
+    "CHANDRA": (5.0, 0.0, 10),
+}
+DEFAULT_XRAY_ARCHIVAL_PSF_ARCSEC = {
+    "XMM": 12.0,
+    "CHANDRA": 16.0,
+}
+
+# Point-source masking for archival images. Sources come from the mission's
+# own detection lists (XMM: the observation's PPS OBSMLI source list;
+# Chandra: CSC 2 via HEASARC), filtered to point-like detections above the
+# floors below, then interpolated over during the prep smoothing. The center
+# guard protects a compact cool core from ever being masked.
+DEFAULT_XRAY_MASK_SOURCES = True                     # Mask cataloged point sources in archival preps
+DEFAULT_XRAY_MASK_CENTER_GUARD_ARCMIN = 1.0          # No catalog masking this close to the cluster center
+DEFAULT_XRAY_MASK_BCG_GUARD_ARCMIN = 0.75            # ... or this close to any BCG (cluster cores live on BCGs)
+DEFAULT_XRAY_MASK_MAX_EXTENT_ARCSEC = 10.0           # Fitted extents above this are real emission: never masked
+DEFAULT_XRAY_MASK_RADIUS_ARCSEC = {                  # Base mask radius (PSF core)
+    "XMM": 20.0,
+    "CHANDRA": 8.0,
+}
+DEFAULT_XRAY_MASK_OFFAXIS_GROWTH = {                 # Radius growth (arcsec per off-axis arcmin^2)
+    "XMM": 0.0,
+    "CHANDRA": 0.12,
+}
+DEFAULT_XRAY_MASK_RADIUS_FLUX_REF = {                # Flux where the mask radius starts growing (erg/s/cm^2)
+    "XMM": 5e-14,
+    "CHANDRA": 2e-14,
+}
+DEFAULT_XRAY_MASK_RADIUS_MAX_SCALE = 3.0             # Cap on the flux-driven radius scale factor
+DEFAULT_XRAY_MASK_DET_FLOOR = {                      # Detection floor (XMM: EP_DET_ML; Chandra: CSC significance)
+    "XMM": 10.0,
+    "CHANDRA": 3.0,
+}
+DEFAULT_XRAY_MASK_FLUX_FLOOR = {                     # Flux floor (erg/s/cm^2; XMM: EP total band, Chandra: CSC broad)
+    "XMM": 5e-15,
+    "CHANDRA": 2e-15,
+}
+
+# Relative exposure flat-field for archival XMM preps: the EPIC counts image
+# is divided by the (sensitivity-weighted, median-normalized) sum of the
+# per-camera exposure maps, removing chip-gap stripes and vignetting. This is
+# a flat-field, not flux calibration — the image stays counts-like at field
+# center. Chandra products ship no exposure map, so gaps there are
+# interpolated instead.
+DEFAULT_XRAY_EXPOSURE_FLATTEN = True   # Divide XMM counts by the relative exposure
+DEFAULT_XRAY_MOS_WEIGHT = 0.4          # MOS sensitivity relative to PN (full band)
+DEFAULT_XRAY_EXPOSURE_FLOOR = 0.3      # Below this relative exposure: interpolate, don't divide
+                                       # (single-MOS wedges at the FoV rim sit near 0.22 — dividing
+                                       # them just amplifies noise into a bright rim)
+DEFAULT_XRAY_QPB_EXCLUDE_ARCMIN = 6.0  # Cluster region excluded from the particle-level estimate
+
 # ------------------------------------
 # Radio
 # ------------------------------------

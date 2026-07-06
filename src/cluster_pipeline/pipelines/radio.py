@@ -34,6 +34,7 @@ import os
 from cluster_pipeline.models.cluster import Cluster
 from cluster_pipeline.io.images import get_optical_image
 from cluster_pipeline.plotting.optical import plot_optical
+from cluster_pipeline.xray.archives import resolve_xray_file
 
 
 def run_radio_imaging(
@@ -84,7 +85,8 @@ def run_radio_imaging(
     out_pdf = os.path.join(radio_images_path, f"{slug}_radio_overlay.pdf")
 
     # Underlying layers are included only when their inputs are present
-    xray_file = cluster.xray_file if os.path.isfile(cluster.xray_file) else None
+    # (X-ray resolves to official or cached archival; never fetches here)
+    xray_file = resolve_xray_file(cluster, fetch=False, verbose=verbose)
     phot_file = cluster.get_phot_file()
     phot_file = phot_file if phot_file and os.path.isfile(phot_file) else None
     bcg_file = cluster.bcg_file if os.path.isfile(cluster.bcg_file) else None

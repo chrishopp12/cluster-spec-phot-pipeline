@@ -36,6 +36,13 @@ from cluster_pipeline.constants import (
     DEFAULT_MAG_MIN,
     DEFAULT_Z_PAD,
     DEFAULT_XRAY_FILENAME,
+    DEFAULT_XRAY_ARCHIVAL,
+    DEFAULT_XRAY_ARCHIVAL_PRIORITY,
+    DEFAULT_XRAY_ARCHIVAL_RADIUS_ARCMIN,
+    DEFAULT_XRAY_ARCHIVAL_SMOOTH_ARCSEC,
+    DEFAULT_XRAY_ARCHIVAL_BAND,
+    DEFAULT_XRAY_MASK_SOURCES,
+    DEFAULT_XRAY_MASK_CENTER_GUARD_ARCMIN,
     DEFAULT_LEGEND_LOC,
     DEFAULT_RADIO_FILENAME,
     DEFAULT_RADIO_FOV_ARCMIN,
@@ -100,6 +107,17 @@ class Cluster:
     contour_levels: tuple[float, float, float] = DEFAULT_CONTOUR_LEVELS
     legend_loc: str = DEFAULT_LEGEND_LOC  # legend corner for field figures (optical, X-ray, radio)
 
+    # --- X-ray parameters (from config.yaml or defaults) ---
+    xray_filename: str = DEFAULT_XRAY_FILENAME
+    xray_archival: bool = DEFAULT_XRAY_ARCHIVAL
+    xray_archival_priority: tuple[str, ...] = DEFAULT_XRAY_ARCHIVAL_PRIORITY
+    xray_archival_radius: float = DEFAULT_XRAY_ARCHIVAL_RADIUS_ARCMIN
+    xray_archival_smooth: float = DEFAULT_XRAY_ARCHIVAL_SMOOTH_ARCSEC
+    xray_archival_band: str = DEFAULT_XRAY_ARCHIVAL_BAND
+    xray_mask_sources: bool = DEFAULT_XRAY_MASK_SOURCES
+    xray_mask_center_guard: float = DEFAULT_XRAY_MASK_CENTER_GUARD_ARCMIN
+    xray_mask_regions: tuple = ()  # manual (ra, dec, radius_arcsec) circles
+
     # --- Radio parameters (from config.yaml or defaults) ---
     radio_filename: str | None = DEFAULT_RADIO_FILENAME
     radio_fov: float | None = DEFAULT_RADIO_FOV_ARCMIN
@@ -163,7 +181,13 @@ class Cluster:
 
     @property
     def xray_file(self) -> str:
-        return os.path.join(self.xray_path, DEFAULT_XRAY_FILENAME)
+        """Path to the X-ray FITS under Xray/.
+
+        ``xray_filename`` may include a sub-path (e.g. ``archival/...``
+        for a fetched archival product), which ``os.path.join`` resolves
+        relative to ``xray_path``.
+        """
+        return os.path.join(self.xray_path, self.xray_filename or DEFAULT_XRAY_FILENAME)
 
     @property
     def radio_file(self) -> str | None:

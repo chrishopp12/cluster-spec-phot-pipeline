@@ -170,7 +170,14 @@ def get_default_config() -> dict[str, Any]:
         DEFAULT_RADIUS_ARCMIN,
         DEFAULT_SEARCH_RADIUS_ARCMIN,
         DEFAULT_SURVEY,
+        DEFAULT_XRAY_ARCHIVAL,
+        DEFAULT_XRAY_ARCHIVAL_PRIORITY,
+        DEFAULT_XRAY_ARCHIVAL_RADIUS_ARCMIN,
+        DEFAULT_XRAY_ARCHIVAL_SMOOTH_ARCSEC,
+        DEFAULT_XRAY_ARCHIVAL_BAND,
         DEFAULT_XRAY_FILENAME,
+        DEFAULT_XRAY_MASK_CENTER_GUARD_ARCMIN,
+        DEFAULT_XRAY_MASK_SOURCES,
         DEFAULT_Z_PAD,
     )
 
@@ -193,6 +200,14 @@ def get_default_config() -> dict[str, Any]:
         "xray": {
             "filename": DEFAULT_XRAY_FILENAME,
             "contour_levels": list(DEFAULT_CONTOUR_LEVELS),
+            "archival": DEFAULT_XRAY_ARCHIVAL,
+            "archival_priority": list(DEFAULT_XRAY_ARCHIVAL_PRIORITY),
+            "archival_radius": DEFAULT_XRAY_ARCHIVAL_RADIUS_ARCMIN,
+            "archival_smooth": DEFAULT_XRAY_ARCHIVAL_SMOOTH_ARCSEC,
+            "archival_band": DEFAULT_XRAY_ARCHIVAL_BAND,
+            "mask_sources": DEFAULT_XRAY_MASK_SOURCES,
+            "mask_center_guard": DEFAULT_XRAY_MASK_CENTER_GUARD_ARCMIN,
+            "mask_regions": [],
         },
         "radio": {
             "filename": DEFAULT_RADIO_FILENAME,

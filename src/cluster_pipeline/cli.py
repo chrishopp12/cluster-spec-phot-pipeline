@@ -109,6 +109,11 @@ def main():
               help="BCG indices for subclusters (e.g., --subclusters 2,6 or "
                    "--subclusters 2 --subclusters 6).")
 @click.option("--radius", type=float, default=None, help="Subcluster search radius (arcmin).")
+@click.option("--xray-file", type=str, default=None,
+              help="X-ray FITS path relative to Xray/ (sets xray.filename).")
+@click.option("--xray-archival/--no-xray-archival", "xray_archival", default=None,
+              help="Fetch an archival Chandra/XMM quick-look image when no "
+                   "X-ray file exists (default: on).")
 # Radio options
 @click.option("--radio-file", type=str, default=None,
               help="Radio FITS path relative to Radio/ (sets radio.filename).")
@@ -124,6 +129,7 @@ def run(cluster_id, base_path, stages, save, save_plots, show_plots,
         verbose, diagnostics,
         ra, dec, redshift, z_min, z_max, fov, fov_full, ra_offset, dec_offset,
         search_radius, psf, survey, legend_loc, subclusters, radius,
+        xray_file, xray_archival,
         radio_file, radio_fov, radio_start_sigma, radio_n_levels, radio_contour_step):
     """Run pipeline stages for a cluster."""
     from cluster_pipeline.models.init_cluster import cluster_init
@@ -142,8 +148,15 @@ def run(cluster_id, base_path, stages, save, save_plots, show_plots,
         if val is not None:
             cli_overrides[key] = val
 
-    # Radio overrides are nested under 'radio' in config but flat (radio_*) on
-    # the Cluster, so keep them separate from the top-level cli_overrides.
+    # Xray/radio overrides are nested under 'xray'/'radio' in config but flat
+    # (xray_*/radio_*) on the Cluster, so keep them separate from the
+    # top-level cli_overrides.
+    xray_cli = {}
+    for cfg_key, val in [("filename", xray_file), ("archival", xray_archival)]:
+        if val is not None:
+            xray_cli[cfg_key] = val
+    xray_init_overrides = {f"xray_{k}": v for k, v in xray_cli.items()}
+
     radio_cli = {}
     for cfg_key, val in [("filename", radio_file), ("fov", radio_fov),
                          ("start_sigma", radio_start_sigma),
@@ -155,7 +168,7 @@ def run(cluster_id, base_path, stages, save, save_plots, show_plots,
 
     # --- Initialize cluster ---
     cluster = cluster_init(cluster_id, base_path=base_path, verbose=verbose,
-                           **cli_overrides, **radio_init_overrides)
+                           **cli_overrides, **xray_init_overrides, **radio_init_overrides)
 
     # --- Load and merge config (auto-init if no config.yaml exists) ---
     cfg = load_config(cluster.cluster_path)
@@ -180,6 +193,8 @@ def run(cluster_id, base_path, stages, save, save_plots, show_plots,
         save_config(cluster.cluster_path, cfg)
     if cli_overrides:
         cfg = merge_config(cfg, cli_overrides)
+    if xray_cli:
+        cfg = merge_config(cfg, {"xray": xray_cli})
     if radio_cli:
         cfg = merge_config(cfg, {"radio": radio_cli})
 
@@ -197,6 +212,14 @@ def run(cluster_id, base_path, stages, save, save_plots, show_plots,
     click.echo(f"  z range: [{z_lo:.4f}, {z_hi:.4f}]")
     click.echo(f"   Stages: {', '.join(stages)}")
     click.echo(f"{'='*50}\n")
+
+    # --- Resolve the X-ray image up front (official file, else cached or
+    # freshly fetched archival) so every stage that overlays X-ray contours
+    # sees it — including subcluster figures, which run before Stage 8.
+    # Only an xray-stage run may trigger a network fetch.
+    if any(s in stages for s in ("subclusters", "xray", "radio")):
+        from cluster_pipeline.xray.archives import resolve_xray_file
+        resolve_xray_file(cluster, fetch=("xray" in stages), verbose=verbose)
 
     # --- Stage 1: Spectroscopy ---
     archival_df = None

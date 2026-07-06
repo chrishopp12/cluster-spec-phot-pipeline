@@ -130,7 +130,7 @@ def plot_xray(
             xray_image_path = os.path.join(xray_fits_folder, DEFAULT_XRAY_FILENAME)
             wcs_xray = WCS(fits.getheader(xray_image_path), naxis=2)
         elif cluster is not None:
-            xray_image_path = os.path.join(cluster.xray_path, DEFAULT_XRAY_FILENAME)
+            xray_image_path = cluster.xray_file
             if not os.path.exists(xray_image_path):
                 print(f"X-ray image not found at {xray_image_path}, proceeding without WCS.")
                 wcs_xray = None
@@ -150,7 +150,7 @@ def plot_xray(
     else:
         # Attempt to use Cluster object as default if provided
         if cluster is not None:
-            xray_image_path = os.path.join(cluster.xray_path, DEFAULT_XRAY_FILENAME)
+            xray_image_path = cluster.xray_file
             if not os.path.exists(xray_image_path):
                 raise FileNotFoundError(
                     f"X-ray image not found at {xray_image_path}.\n"
@@ -266,7 +266,7 @@ def make_xray_plots(cluster, optical_image_file, show_plots=False, save_plots=Tr
 
     # -- Load X-ray data --
     if xray_fits_file is None:
-        xray_fits_file = os.path.join(cluster.xray_path, DEFAULT_XRAY_FILENAME)
+        xray_fits_file = cluster.xray_file
     raw_xray= fits.getdata(xray_fits_file)
     wcs_xray = WCS(fits.getheader(xray_fits_file), naxis=2)
 

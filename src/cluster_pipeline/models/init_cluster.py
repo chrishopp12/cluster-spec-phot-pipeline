@@ -173,6 +173,13 @@ def _merge_source(
             values["psf"] = xray["psf"]
         if "contour_levels" in xray and "contour_levels" not in values:
             values["contour_levels"] = tuple(xray["contour_levels"])
+        # Remaining keys flatten onto xray_* Cluster fields
+        for key in ("filename", "archival", "archival_priority",
+                    "archival_radius", "archival_smooth", "archival_band",
+                    "mask_sources", "mask_center_guard", "mask_regions"):
+            cfg_key = f"xray_{key}"
+            if key in xray and cfg_key not in values and xray[key] is not None:
+                values[cfg_key] = xray[key]
         source = {k: v for k, v in source.items() if k != "xray"}
 
     # Handle nested 'radio' section (flattened onto radio_* Cluster fields)
@@ -263,6 +270,32 @@ def _apply_values(cluster: Cluster, values: dict[str, Any]) -> None:
             parts = cl.replace("(", "").replace(")", "").split(",")
             if len(parts) == 3:
                 cluster.contour_levels = (float(parts[0]), float(parts[1]), float(parts[2]))
+
+    # X-ray fields (defaults live on the dataclass; only set what config/CLI supplied)
+    if "xray_filename" in values and values["xray_filename"] is not None:
+        cluster.xray_filename = str(values["xray_filename"])
+    if "xray_archival" in values:
+        cluster.xray_archival = bool(values["xray_archival"])
+    if "xray_archival_priority" in values:
+        priority = values["xray_archival_priority"]
+        if isinstance(priority, str):
+            priority = [p.strip() for p in priority.split(",") if p.strip()]
+        cluster.xray_archival_priority = tuple(str(p).lower() for p in priority)
+    for key in ("xray_archival_radius", "xray_archival_smooth"):
+        if key in values:
+            setattr(cluster, key, _safe_float(values[key]))
+    if "xray_archival_band" in values:
+        cluster.xray_archival_band = str(values["xray_archival_band"]).strip().lower()
+    if "xray_mask_sources" in values:
+        cluster.xray_mask_sources = bool(values["xray_mask_sources"])
+    if "xray_mask_center_guard" in values:
+        cluster.xray_mask_center_guard = _safe_float(values["xray_mask_center_guard"])
+    if "xray_mask_regions" in values and values["xray_mask_regions"] is not None:
+        cluster.xray_mask_regions = tuple(
+            tuple(float(v) for v in region)
+            for region in values["xray_mask_regions"]
+            if isinstance(region, (list, tuple)) and len(region) == 3
+        )
 
     # Radio fields (defaults live on the dataclass; only set what config/CLI supplied)
     for key in ("radio_fov", "radio_start_sigma", "radio_contour_step",
