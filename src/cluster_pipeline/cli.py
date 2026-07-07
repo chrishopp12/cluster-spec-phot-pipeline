@@ -541,6 +541,8 @@ def _write_bcgs_csv(cluster, bcgs: list) -> None:
             "BCG_probability": bcg.probability,
             "z": bcg.z,
             "sigma_z": bcg.sigma_z,
+            "phot_z": bcg.phot_z,
+            "sigma_phot_z": bcg.sigma_phot_z,
             "label": bcg.label,
         }
         # Include photometry if available (from spec+phot matching)
