@@ -73,7 +73,7 @@ DEFAULT_TOLERANCE_DEG = 2.0 / 3600.0  # 2 arcsec
 DEFAULT_MAX_RETRIES = 5
 DEFAULT_INITIAL_WAIT = 5  # seconds
 DEFAULT_TIMEOUT = 300  # seconds
-DEFAULT_SDSS_TOP_N = 100
+DEFAULT_SDSS_TOP_N = 10000  # safety cap only; must exceed the spectra in any realistic aperture
 
 SDSS_URL = "https://skyserver.sdss.org/CasJobs/RestApi/contexts/DR18/query"
 DESI_URL = "https://datalab.noirlab.edu/tap"
@@ -436,7 +436,8 @@ def query_sdss(
     password : str
         CasJobs password.
     top_n : int
-        Maximum number of results to return. [default: 100]
+        Safety cap on rows returned; set high enough not to truncate a
+        realistic aperture. [default: 10000]
     timeout : int
         HTTP request timeout in seconds. [default: 300]
 
@@ -449,7 +450,9 @@ def query_sdss(
     Notes
     -----
     - SQL query uses a bounding box, then filters to true angular radius.
-    - Only returns objects classified as GALAXY.
+    - Only returns primary (``sciencePrimary = 1``), science-quality
+      (``zWarning = 0``) spectra classified as GALAXY, ordered by position
+      so the ``top_n`` cap (a safety valve, not a target) is deterministic.
     """
     ra_deg = float(coord.ra.deg)
     dec_deg = float(coord.dec.deg)
@@ -467,6 +470,9 @@ def query_sdss(
     AND s.dec BETWEEN {dec_min} AND {dec_max}
     AND s.z IS NOT NULL
     AND s.class = 'GALAXY'
+    AND s.sciencePrimary = 1
+    AND s.zWarning = 0
+    ORDER BY s.ra, s.dec
     """
 
     print("  SDSS query...")
