@@ -1,4 +1,4 @@
-"""Tests for catalog/spectroscopy.py — the DESI query.
+"""Tests for catalog/spectroscopy.py — the DESI query and its archive.
 
 All offline: the Data Lab transport is monkeypatched.
 """
@@ -12,12 +12,25 @@ import pandas as pd
 from astropy.coordinates import SkyCoord
 
 from cluster_pipeline.catalog import spectroscopy
-from cluster_pipeline.catalog.spectroscopy import COLUMNS, query_desi
+from cluster_pipeline.catalog.spectroscopy import COLUMNS, _query_and_archive, query_desi
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import pytest
 
 COORD = SkyCoord(150.0 * u.deg, 2.0 * u.deg)
+
+
+def test_desi_outage_writes_no_archive(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """With every Data Lab route down, no desi.csv appears to stand for an empty field."""
+    def routes_down(query: str, *, label: str) -> pd.DataFrame:
+        raise RuntimeError("every Data Lab route failed")
+
+    monkeypatch.setattr(spectroscopy, "run_query", routes_down)
+    result_df = _query_and_archive("DESI", str(tmp_path), lambda: query_desi(COORD, 3.0))
+    assert result_df.empty
+    assert not (tmp_path / "desi.csv").exists()
 
 
 def test_desi_rows_take_the_standard_columns(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -41,6 +41,8 @@ Requirements:
 Notes:
   - Each archival source is queried independently; a failure in one does not
     prevent others from running.
+  - A DESI outage (every Data Lab route failing) is reported as a failed
+    query and writes no desi.csv, so it never reads as an empty field.
   - SDSS is skipped if CasJobs credentials are not provided.
   - Deduplication uses positional matching with configurable angular tolerance.
   - User spectra (DEIMOS) are appended after archival deduplication and are
@@ -523,7 +525,14 @@ def query_desi(
     -------
     pd.DataFrame
         DataFrame with columns: ``RA, Dec, z, sigma_z, spec_source``.
-        Empty if query fails or returns no results.
+        Empty when no galaxy lies in the cone.
+
+    Raises
+    ------
+    RuntimeError
+        When every Data Lab route fails. ``_query_and_archive`` reports the
+        failure and writes no archive, so an outage never reads as an empty
+        field.
 
     Notes
     -----
@@ -542,11 +551,7 @@ def query_desi(
     AND spectype = 'GALAXY'
     AND z IS NOT NULL
     """
-    try:
-        df = run_query(query, label="DESI")
-    except Exception as e:
-        print(f"  DESI query failed ({type(e).__name__}): {e}")
-        return pd.DataFrame(columns=COLUMNS)
+    df = run_query(query, label="DESI")
 
     if df.empty:
         return pd.DataFrame(columns=COLUMNS)
