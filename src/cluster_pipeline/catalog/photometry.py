@@ -7,7 +7,8 @@ Stage 2: Archival Photometric Catalog Retrieval
 
 Queries archival photometric catalogs around a cluster position from:
   - PanSTARRS DR1 (via VizieR)
-  - Legacy DR10 (via NOIRLab TAP and Q3C_RADIAL_QUERY)
+  - Legacy DR10 (on NOIRLab Data Lab via utils.datalab: the query service,
+    then TAP; Q3C_RADIAL_QUERY)
 
 Computes g-r, r-i, and g-i colors and luminosity weights in each band.
 Surveys are NOT combined — Legacy and PanSTARRS are archived separately
@@ -29,7 +30,7 @@ Notes:
     the other from running.
   - Missing magnitudes are stored as NaN (never -9999 or inf).
   - Luminosity weights are unnormalized flux proportional (10^(-0.4 * mag)).
-  - Legacy uses paginated TAP queries to handle large catalogs.
+  - Legacy uses paginated queries to handle large catalogs.
 """
 
 from __future__ import annotations
@@ -41,11 +42,11 @@ import numpy as np
 
 import astropy.units as u
 from astroquery.vizier import Vizier
-from astroquery.utils.tap.core import TapPlus
 
 from cluster_pipeline.models.cluster import Cluster
 from cluster_pipeline.constants import DEFAULT_SEARCH_RADIUS_ARCMIN
 from cluster_pipeline.utils import coerce_to_numeric
+from cluster_pipeline.utils.datalab import run_query
 
 # ------------------------------------
 # Constants
@@ -54,7 +55,6 @@ DEFAULT_LEGACY_STEP = 2000
 DEFAULT_LEGACY_MAX_ROWS = 150000
 
 PANSTARRS_CATALOG = "II/349/ps1"
-LEGACY_URL = "https://datalab.noirlab.edu/tap"
 LEGACY_TABLE = "ls_dr10.tractor"
 
 # Standard column names
@@ -211,7 +211,7 @@ def query_legacy(
     step: int = DEFAULT_LEGACY_STEP,
     max_rows: int = DEFAULT_LEGACY_MAX_ROWS,
 ) -> pd.DataFrame:
-    """Query Legacy DR10 photometry via NOIRLab TAP.
+    """Query Legacy DR10 photometry on NOIRLab Data Lab.
 
     Parameters
     ----------
@@ -238,7 +238,6 @@ def query_legacy(
     """
     print("  Legacy DR10 query...")
 
-    tap = TapPlus(url=LEGACY_URL)
     ra, dec = float(coord.ra.deg), float(coord.dec.deg)
     radius_deg = radius_arcmin / 60.0
 
@@ -256,8 +255,7 @@ def query_legacy(
         """
 
         try:
-            job = tap.launch_job(query)
-            chunk = job.get_results().to_pandas()
+            chunk = run_query(query, label=f"Legacy (offset {offset})")
         except Exception as e:
             print(f"  Legacy query failed at offset {offset} ({type(e).__name__}): {e}")
             break
