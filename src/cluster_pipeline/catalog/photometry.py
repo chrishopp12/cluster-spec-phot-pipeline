@@ -27,7 +27,11 @@ Requirements:
 
 Notes:
   - Each survey is queried independently; a failure in one does not prevent
-    the other from running.
+    the other from running. A failed survey writes nothing, so a catalog
+    from an earlier run stays in place.
+  - A Legacy page that fails on every Data Lab route fails the whole Legacy
+    query: the pages are ordered by RA, so a partial catalog would cut the
+    field off at an RA inside it.
   - Missing magnitudes are stored as NaN (never -9999 or inf).
   - Luminosity weights are unnormalized flux proportional (10^(-0.4 * mag)).
   - Legacy uses paginated queries to handle large catalogs.
@@ -108,7 +112,8 @@ def run_photometry(
     - Surveys are NOT combined — their photometric systems are not
       directly interchangeable.
     - Each survey is archived individually to
-      ``Photometry/photometry_{survey}.csv``.
+      ``Photometry/photometry_{survey}.csv``. A survey whose query fails
+      writes nothing, so a catalog from an earlier run stays in place.
     - Missing magnitudes are stored as NaN (sentinels like -9999 are cleaned).
     """
     if cluster.coords is None:
@@ -129,7 +134,11 @@ def run_photometry(
         out_path = os.path.join(cluster.photometry_path, f"photometry_{survey}.csv")
 
         if retrieve:
-            df = _query_survey(survey, coord, radius_arcmin)
+            try:
+                df = _query_survey(survey, coord, radius_arcmin)
+            except Exception as e:
+                print(f"  {survey}: query failed ({type(e).__name__}: {e}); nothing written")
+                df = pd.DataFrame(columns=COLUMNS)
         else:
             df = _load_from_disk(out_path, survey)
 
@@ -228,7 +237,14 @@ def query_legacy(
     -------
     pd.DataFrame
         Photometry catalog with columns: ``RA, Dec, gmag, rmag, imag, phot_source``.
-        Empty DataFrame if query fails or returns no results.
+        Empty when no source lies in the cone.
+
+    Raises
+    ------
+    RuntimeError
+        When a page fails on every Data Lab route. The pages before it are
+        not returned: they are ordered by RA, so a partial catalog would cut
+        the field off at an RA inside it.
 
     Notes
     -----
@@ -254,11 +270,7 @@ def query_legacy(
         OFFSET {int(offset)}
         """
 
-        try:
-            chunk = run_query(query, label=f"Legacy (offset {offset})")
-        except Exception as e:
-            print(f"  Legacy query failed at offset {offset} ({type(e).__name__}): {e}")
-            break
+        chunk = run_query(query, label=f"Legacy (offset {offset})")
 
         if chunk.empty:
             break
