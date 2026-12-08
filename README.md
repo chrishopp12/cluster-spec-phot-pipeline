@@ -151,8 +151,13 @@ Core dependencies (installed automatically):
 - click, pyyaml, requests
 
 External data requirements:
-- Archival spectroscopy queries require network access (NED, SDSS, DESI)
-- Photometry queries require CASJobs credentials (Legacy Survey, Pan-STARRS)
+- Archival spectroscopy queries require network access (NED, SDSS, DESI); SDSS
+  also needs CASJobs credentials and is skipped without them
+- Photometry queries require network access but no login (Legacy Survey through
+  NOIRLab Data Lab, Pan-STARRS through VizieR)
+- DESI and Legacy Survey queries try Data Lab's query service, then its TAP
+  endpoint; when both fail, the query is reported as failed and nothing is
+  written for it
 - X-ray analysis requires XMM FITS images placed in `{cluster}/Xray/`
 - Radio overlays require a continuum FITS image placed in `{cluster}/Radio/`
 

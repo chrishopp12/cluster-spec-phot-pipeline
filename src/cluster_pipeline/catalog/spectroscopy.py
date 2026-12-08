@@ -12,7 +12,8 @@ DESI > SDSS > NED, then appends user spectra as the highest-fidelity source.
 Archival sources:
   - NED (via astroquery.ned)
   - SDSS DR18 (via CasJobs REST API)
-  - DESI DR1 (via NOIRLab TAP and Q3C_RADIAL_QUERY)
+  - DESI DR1 (on NOIRLab Data Lab via utils.datalab: the query service,
+    then TAP; Q3C_RADIAL_QUERY)
 
 User spectra:
   - Keck/DEIMOS zdump*.txt files (4-column: RA, Dec, z, sigma_z)
@@ -40,6 +41,8 @@ Requirements:
 Notes:
   - Each archival source is queried independently; a failure in one does not
     prevent others from running.
+  - A DESI outage (every Data Lab route failing) is reported as a failed
+    query and writes no desi.csv, so it never reads as an empty field.
   - SDSS is skipped if CasJobs credentials are not provided.
   - Deduplication uses positional matching with configurable angular tolerance.
   - User spectra (DEIMOS) are appended after archival deduplication and are
@@ -60,11 +63,11 @@ import requests
 from astropy.coordinates import SkyCoord
 import astropy.units as u
 from astroquery.ipac.ned import Ned
-from astroquery.utils.tap.core import TapPlus
 
 from cluster_pipeline.models.cluster import Cluster
 from cluster_pipeline.constants import DEFAULT_SEARCH_RADIUS_ARCMIN
 from cluster_pipeline.utils.coordinates import make_skycoord
+from cluster_pipeline.utils.datalab import run_query
 
 # ------------------------------------
 # Constants
@@ -76,7 +79,6 @@ DEFAULT_TIMEOUT = 300  # seconds
 DEFAULT_SDSS_TOP_N = 10000  # safety cap only; must exceed the spectra in any realistic aperture
 
 SDSS_URL = "https://skyserver.sdss.org/CasJobs/RestApi/contexts/DR18/query"
-DESI_URL = "https://datalab.noirlab.edu/tap"
 
 COLUMNS = ["RA", "Dec", "z", "sigma_z", "spec_source"]
 
@@ -510,7 +512,7 @@ def query_desi(
     coord: SkyCoord,
     radius_arcmin: float,
 ) -> pd.DataFrame:
-    """Query DESI DR1 via NOIRLab TAP for galaxy redshifts.
+    """Query DESI DR1 on NOIRLab Data Lab for galaxy redshifts.
 
     Parameters
     ----------
@@ -523,7 +525,14 @@ def query_desi(
     -------
     pd.DataFrame
         DataFrame with columns: ``RA, Dec, z, sigma_z, spec_source``.
-        Empty if query fails or returns no results.
+        Empty when no galaxy lies in the cone.
+
+    Raises
+    ------
+    RuntimeError
+        When every Data Lab route fails. ``_query_and_archive`` reports the
+        failure and writes no archive, so an outage never reads as an empty
+        field.
 
     Notes
     -----
@@ -535,32 +544,25 @@ def query_desi(
     radius_deg = radius_arcmin / 60.0
 
     print("  DESI query...")
-    try:
-        tap = TapPlus(url=DESI_URL)
-        query = f"""
-        SELECT mean_fiber_ra, mean_fiber_dec, z, zerr
-        FROM desi_dr1.zpix
-        WHERE 't' = Q3C_RADIAL_QUERY(mean_fiber_ra, mean_fiber_dec, {ra_deg}, {dec_deg}, {radius_deg})
-        AND spectype = 'GALAXY'
-        AND z IS NOT NULL
-        """
-        job = tap.launch_job(query)
-        df = job.get_results().to_pandas()
+    query = f"""
+    SELECT mean_fiber_ra, mean_fiber_dec, z, zerr
+    FROM desi_dr1.zpix
+    WHERE 't' = Q3C_RADIAL_QUERY(mean_fiber_ra, mean_fiber_dec, {ra_deg}, {dec_deg}, {radius_deg})
+    AND spectype = 'GALAXY'
+    AND z IS NOT NULL
+    """
+    df = run_query(query, label="DESI")
 
-        if df.empty:
-            return pd.DataFrame(columns=COLUMNS)
-
-        df = df.rename(columns={"mean_fiber_ra": "RA", "mean_fiber_dec": "Dec", "zerr": "sigma_z"})
-        for col in ("RA", "Dec", "z", "sigma_z"):
-            df[col] = pd.to_numeric(df[col], errors="coerce")
-        df = df.dropna(subset=["RA", "Dec", "z"]).reset_index(drop=True)
-
-        df["spec_source"] = "DESI"
-        return df[COLUMNS].reset_index(drop=True)
-
-    except Exception as e:
-        print(f"  DESI query failed ({type(e).__name__}): {e}")
+    if df.empty:
         return pd.DataFrame(columns=COLUMNS)
+
+    df = df.rename(columns={"mean_fiber_ra": "RA", "mean_fiber_dec": "Dec", "zerr": "sigma_z"})
+    for col in ("RA", "Dec", "z", "sigma_z"):
+        df[col] = pd.to_numeric(df[col], errors="coerce")
+    df = df.dropna(subset=["RA", "Dec", "z"]).reset_index(drop=True)
+
+    df["spec_source"] = "DESI"
+    return df[COLUMNS].reset_index(drop=True)
 
 
 # ====================================================================
