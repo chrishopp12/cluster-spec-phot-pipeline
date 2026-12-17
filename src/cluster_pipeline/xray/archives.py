@@ -77,6 +77,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
@@ -124,6 +125,9 @@ XMM_ARCHIVE_URL = "https://heasarc.gsfc.nasa.gov/FTP/xmm/data/rev0/{obsid}/PPS/"
 
 QUERY_TIMEOUT = 60      # seconds, observation searches and listings
 DOWNLOAD_TIMEOUT = 300  # seconds, image downloads
+HTTP_RETRIES = 3        # extra attempts for a failed archive request
+HTTP_BACKOFF = 5        # seconds; doubles after each failed attempt
+RETRY_STATUS = (404, 429)  # non-5xx statuses worth retrying
 
 ARCHIVAL_SUBDIR = "archival"
 MANIFEST_NAME = "manifest.yaml"
@@ -132,6 +136,41 @@ MANIFEST_NAME = "manifest.yaml"
 # ====================================================================
 # Observation lookup
 # ====================================================================
+
+def _http_get(url: str, **kwargs) -> requests.Response:
+    """GET with retries on connection errors and 404/429/5xx responses.
+
+    HEASARC's load-balanced FTP mirror intermittently answers 404 for
+    PPS files its own directory listing shows, so 404 is retried too.
+
+    Parameters
+    ----------
+    url : str
+        Request URL.
+    **kwargs
+        Passed to ``requests.get`` (e.g. ``timeout``, ``params``).
+
+    Returns
+    -------
+    requests.Response
+        The last response; callers still check its status.
+    """
+    wait = HTTP_BACKOFF
+    for attempt in range(HTTP_RETRIES + 1):
+        try:
+            response = requests.get(url, **kwargs)
+        except requests.RequestException:
+            if attempt == HTTP_RETRIES:
+                raise
+        else:
+            if response.status_code < 500 and response.status_code not in RETRY_STATUS:
+                return response
+            if attempt == HTTP_RETRIES:
+                return response
+        time.sleep(wait)
+        wait *= 2
+    return response
+
 
 def _sep_arcmin(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
     """Angular separation between two positions in arcmin."""
@@ -237,7 +276,7 @@ def find_chandra_observations(
         Ranked candidates (longest exposure first); may be empty.
     """
     size_deg = 2.0 * radius_arcmin / 60.0
-    response = requests.get(
+    response = _http_get(
         CHANDRA_FOOTPRINT_URL,
         params={"pos": f"{ra},{dec}", "size": f"{size_deg:.4f}"},
         timeout=timeout,
@@ -367,7 +406,7 @@ def download_chandra_image(
         observation has no public full_img2 product.
     """
     base_url = CHANDRA_ARCHIVE_URL.format(last_digit=int(obsid) % 10, obsid=obsid)
-    listing = requests.get(base_url, timeout=QUERY_TIMEOUT)
+    listing = _http_get(base_url, timeout=QUERY_TIMEOUT)
     if listing.status_code != 200:
         return None
     matches = re.findall(r'href="([^"]*full_img2\.fits(?:\.gz)?)"', listing.text)
@@ -375,7 +414,7 @@ def download_chandra_image(
         return None
 
     url = base_url + matches[0]
-    response = requests.get(url, timeout=timeout)
+    response = _http_get(url, timeout=timeout)
     response.raise_for_status()
 
     dest = Path(dest_dir) / matches[0]
@@ -414,7 +453,7 @@ def download_xmm_image(
         observation has no combined EPIC image product.
     """
     base_url = XMM_ARCHIVE_URL.format(obsid=obsid)
-    listing = requests.get(base_url, timeout=QUERY_TIMEOUT)
+    listing = _http_get(base_url, timeout=QUERY_TIMEOUT)
     if listing.status_code != 200:
         return None
     matches = re.findall(r'href="(P[^"]*EPX000OIMAGE8[^"]*\.FTZ)"', listing.text)
@@ -422,7 +461,7 @@ def download_xmm_image(
         return None
 
     url = base_url + matches[0]
-    response = requests.get(url, timeout=timeout)
+    response = _http_get(url, timeout=timeout)
     response.raise_for_status()
 
     dest = Path(dest_dir) / matches[0]
@@ -509,7 +548,7 @@ def download_xmm_soft_image(
     """
     base_url = XMM_ARCHIVE_URL.format(obsid=obsid)
     try:
-        listing = requests.get(base_url, timeout=QUERY_TIMEOUT)
+        listing = _http_get(base_url, timeout=QUERY_TIMEOUT)
     except Exception:
         return None
     if listing.status_code != 200:
@@ -523,14 +562,16 @@ def download_xmm_soft_image(
     images = []
     for name in image_names:
         try:
-            response = requests.get(base_url + name, timeout=timeout)
+            response = _http_get(base_url + name, timeout=timeout)
             response.raise_for_status()
             dest = Path(dest_dir) / name
             dest.write_bytes(response.content)
             images.append(dest)
         except Exception as e:
             print(f"    Band image {name} failed ({type(e).__name__})")
-    if not images:
+    if len(images) < len(image_names):
+        print(f"    Only {len(images)} of {len(image_names)} band images retrieved; "
+              f"refusing a partial soft-band co-add")
         return None
     if verbose:
         print(f"    Downloaded {len(images)} soft-band (0.5-2 keV) image(s)")
@@ -540,7 +581,7 @@ def download_xmm_soft_image(
     expmaps = []
     for name in expmap_names:
         try:
-            response = requests.get(base_url + name, timeout=timeout)
+            response = _http_get(base_url + name, timeout=timeout)
             response.raise_for_status()
             dest = Path(dest_dir) / name
             dest.write_bytes(response.content)
@@ -595,7 +636,7 @@ def download_xmm_aux(
     aux: dict = {}
     base_url = XMM_ARCHIVE_URL.format(obsid=obsid)
     try:
-        listing = requests.get(base_url, timeout=QUERY_TIMEOUT)
+        listing = _http_get(base_url, timeout=QUERY_TIMEOUT)
     except Exception:
         return aux
     if listing.status_code != 200:
@@ -607,7 +648,7 @@ def download_xmm_aux(
     expmaps = []
     for name in expmap_names:
         try:
-            response = requests.get(base_url + name, timeout=timeout)
+            response = _http_get(base_url + name, timeout=timeout)
             response.raise_for_status()
             dest = Path(dest_dir) / name
             dest.write_bytes(response.content)
@@ -622,7 +663,7 @@ def download_xmm_aux(
     srclist_names = re.findall(r'href="(P[^"]*EPX000OBSMLI0000\.FTZ)"', listing.text)
     if srclist_names:
         try:
-            response = requests.get(base_url + srclist_names[0], timeout=timeout)
+            response = _http_get(base_url + srclist_names[0], timeout=timeout)
             response.raise_for_status()
             dest = Path(dest_dir) / srclist_names[0]
             dest.write_bytes(response.content)
@@ -661,7 +702,7 @@ def download_chandra_fov(
     """
     base_url = CHANDRA_ARCHIVE_URL.format(last_digit=int(obsid) % 10, obsid=obsid)
     try:
-        listing = requests.get(base_url, timeout=QUERY_TIMEOUT)
+        listing = _http_get(base_url, timeout=QUERY_TIMEOUT)
     except Exception:
         return None
     if listing.status_code != 200:
@@ -670,7 +711,7 @@ def download_chandra_fov(
     if not matches:
         return None
     try:
-        response = requests.get(base_url + matches[0], timeout=timeout)
+        response = _http_get(base_url + matches[0], timeout=timeout)
         response.raise_for_status()
     except Exception as e:
         print(f"    fov1 download failed ({type(e).__name__})")
@@ -1194,6 +1235,7 @@ def fetch_archival_xray(
     mask_regions: list | tuple = (),
     guard_positions: list | tuple = (),
     band: str = DEFAULT_XRAY_ARCHIVAL_BAND,
+    obsid: str | None = None,
     verbose: bool = True,
 ) -> dict | None:
     """Fetch the best archival X-ray image covering a position.
@@ -1231,11 +1273,13 @@ def fetch_archival_xray(
         products (falling back to full band when absent); ``"full"``
         uses the combined 0.2-12 keV OIMAGE directly. Chandra products
         are always the broad-band ``full_img2``. [default: "soft"]
+    obsid : str or None
+        Restrict candidates to this ObsID (e.g. when several pointings
+        cover a multi-cluster field); None ranks all. [default: None]
     verbose : bool
         Print progress messages.
 
     Returns
-    obsid: str | None = None,
     -------
     dict or None
         The manifest record on success (its ``filename`` is relative to
@@ -1261,6 +1305,8 @@ def fetch_archival_xray(
         except Exception as e:
             print(f"    {mission} observation search failed ({type(e).__name__}): {e}")
             continue
+        if obsid is not None:
+            candidates = [c for c in candidates if c["obsid"].lstrip("0") == str(obsid).lstrip("0")]
         if not candidates:
             if verbose:
                 print(f"    {mission}: no covering observations"
@@ -1274,9 +1320,6 @@ def fetch_archival_xray(
         for candidate in candidates[:_CANDIDATES_TO_TRY]:
             try:
                 os.makedirs(raw_dir, exist_ok=True)
-    obsid : str or None
-        Restrict candidates to this ObsID (e.g. when several pointings
-        cover a multi-cluster field); None ranks all. [default: None]
 
                 # XMM soft band: co-add per-camera 0.5-2 keV products
                 # (with band-matched expmaps); fall back to the combined
@@ -1306,8 +1349,6 @@ def fetch_archival_xray(
                     aux = download_xmm_aux(candidate["obsid"], raw_dir,
                                            include_expmaps=not band_expmaps,
                                            verbose=verbose)
-        if obsid is not None:
-            candidates = [c for c in candidates if c["obsid"].lstrip("0") == str(obsid).lstrip("0")]
                     if band_expmaps:
                         aux["expmaps"] = band_expmaps
                 elif mission == "chandra":
@@ -1453,6 +1494,7 @@ def resolve_xray_file(cluster, *, fetch: bool = False, verbose: bool = True) -> 
             mask_regions=params["mask_regions"],
             guard_positions=_bcg_guards(cluster),
             band=params["band"],
+            obsid=getattr(cluster, "xray_archival_obsid", None),
             verbose=verbose,
         )
         if manifest:
@@ -1460,4 +1502,3 @@ def resolve_xray_file(cluster, *, fetch: bool = False, verbose: bool = True) -> 
             return os.path.join(cluster.xray_path, manifest["filename"])
 
     return None
-            obsid=getattr(cluster, "xray_archival_obsid", None),
