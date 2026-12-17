@@ -175,7 +175,7 @@ def _merge_source(
             values["contour_levels"] = tuple(xray["contour_levels"])
         # Remaining keys flatten onto xray_* Cluster fields
         for key in ("filename", "archival", "archival_priority",
-                    "archival_radius", "archival_smooth", "archival_band",
+                    "archival_radius", "archival_smooth", "archival_band", "archival_obsid",
                     "mask_sources", "mask_center_guard", "mask_regions"):
             cfg_key = f"xray_{key}"
             if key in xray and cfg_key not in values and xray[key] is not None:
@@ -293,6 +293,8 @@ def _apply_values(cluster: Cluster, values: dict[str, Any]) -> None:
             setattr(cluster, key, _safe_float(values[key]))
     if "xray_archival_band" in values:
         cluster.xray_archival_band = str(values["xray_archival_band"]).strip().lower()
+    if values.get("xray_archival_obsid") is not None:
+        cluster.xray_archival_obsid = str(values["xray_archival_obsid"])
     if "xray_mask_sources" in values:
         cluster.xray_mask_sources = bool(values["xray_mask_sources"])
     if "xray_mask_center_guard" in values:

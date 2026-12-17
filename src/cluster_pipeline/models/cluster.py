@@ -116,6 +116,7 @@ class Cluster:
     xray_archival_radius: float = DEFAULT_XRAY_ARCHIVAL_RADIUS_ARCMIN
     xray_archival_smooth: float = DEFAULT_XRAY_ARCHIVAL_SMOOTH_ARCSEC
     xray_archival_band: str = DEFAULT_XRAY_ARCHIVAL_BAND
+    xray_archival_obsid: str | None = None  # pin the archival fetch to one ObsID
     xray_mask_sources: bool = DEFAULT_XRAY_MASK_SOURCES
     xray_mask_center_guard: float = DEFAULT_XRAY_MASK_CENTER_GUARD_ARCMIN
     xray_mask_regions: tuple = ()  # manual (ra, dec, radius_arcsec) circles

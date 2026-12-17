@@ -1235,6 +1235,7 @@ def fetch_archival_xray(
         Print progress messages.
 
     Returns
+    obsid: str | None = None,
     -------
     dict or None
         The manifest record on success (its ``filename`` is relative to
@@ -1262,7 +1263,8 @@ def fetch_archival_xray(
             continue
         if not candidates:
             if verbose:
-                print(f"    {mission}: no covering observations")
+                print(f"    {mission}: no covering observations"
+                      + (f" with ObsID {obsid}" if obsid is not None else ""))
             continue
         if verbose:
             best = candidates[0]
@@ -1272,6 +1274,9 @@ def fetch_archival_xray(
         for candidate in candidates[:_CANDIDATES_TO_TRY]:
             try:
                 os.makedirs(raw_dir, exist_ok=True)
+    obsid : str or None
+        Restrict candidates to this ObsID (e.g. when several pointings
+        cover a multi-cluster field); None ranks all. [default: None]
 
                 # XMM soft band: co-add per-camera 0.5-2 keV products
                 # (with band-matched expmaps); fall back to the combined
@@ -1301,6 +1306,8 @@ def fetch_archival_xray(
                     aux = download_xmm_aux(candidate["obsid"], raw_dir,
                                            include_expmaps=not band_expmaps,
                                            verbose=verbose)
+        if obsid is not None:
+            candidates = [c for c in candidates if c["obsid"].lstrip("0") == str(obsid).lstrip("0")]
                     if band_expmaps:
                         aux["expmaps"] = band_expmaps
                 elif mission == "chandra":
@@ -1453,3 +1460,4 @@ def resolve_xray_file(cluster, *, fetch: bool = False, verbose: bool = True) -> 
             return os.path.join(cluster.xray_path, manifest["filename"])
 
     return None
+            obsid=getattr(cluster, "xray_archival_obsid", None),
