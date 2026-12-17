@@ -99,6 +99,7 @@ class Cluster:
     search_radius: float = DEFAULT_SEARCH_RADIUS_ARCMIN
     spec_sources: tuple[str, ...] | None = None  # archival spec queries; None -> stage default, () -> none
     survey: str = DEFAULT_SURVEY
+    exclude_point_sources: bool = False  # drop Legacy Tractor PSF-type sources from photometry
     color_type: str = DEFAULT_COLOR_TYPE
     psf: float = DEFAULT_PSF_ARCSEC
     bandwidth: float = DEFAULT_BANDWIDTH

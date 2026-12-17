@@ -57,6 +57,7 @@ from cluster_pipeline.utils.datalab import run_query
 # ------------------------------------
 DEFAULT_LEGACY_STEP = 2000
 DEFAULT_LEGACY_MAX_ROWS = 150000
+LEGACY_POINT_SOURCE_TYPE = "PSF"  # Tractor morphological type of unresolved sources
 
 PANSTARRS_CATALOG = "II/349/ps1"
 LEGACY_TABLE = "ls_dr10.tractor"
@@ -81,6 +82,7 @@ def run_photometry(
     surveys: list[str] | None = None,
     radius_arcmin: float = DEFAULT_SEARCH_RADIUS_ARCMIN,
     retrieve: bool = True,
+    exclude_point_sources: bool = False,
 ) -> dict[str, pd.DataFrame]:
     """Query archival photometry and return per-survey catalogs.
 
@@ -98,6 +100,9 @@ def run_photometry(
     retrieve : bool
         If True, query the survey APIs. If False, load from existing CSVs
         on disk. [default: True]
+    exclude_point_sources : bool
+        If True, drop Legacy sources whose Tractor type is PSF (stars and
+        unresolved objects). Pan-STARRS has no equivalent cut. [default: False]
 
     Returns
     -------
@@ -135,7 +140,10 @@ def run_photometry(
 
         if retrieve:
             try:
-                df = _query_survey(survey, coord, radius_arcmin)
+                df = _query_survey(
+                    survey, coord, radius_arcmin,
+                    exclude_point_sources=exclude_point_sources,
+                )
             except Exception as e:
                 print(f"  {survey}: query failed ({type(e).__name__}: {e}); nothing written")
                 df = pd.DataFrame(columns=COLUMNS)
@@ -219,6 +227,7 @@ def query_legacy(
     *,
     step: int = DEFAULT_LEGACY_STEP,
     max_rows: int = DEFAULT_LEGACY_MAX_ROWS,
+    exclude_point_sources: bool = False,
 ) -> pd.DataFrame:
     """Query Legacy DR10 photometry on NOIRLab Data Lab.
 
@@ -232,6 +241,9 @@ def query_legacy(
         Page size for paginated query. [default: 2000]
     max_rows : int
         Maximum total rows to retrieve. [default: 150000]
+    exclude_point_sources : bool
+        If True, keep only sources with a resolved Tractor type
+        (``type != 'PSF'``). [default: False]
 
     Returns
     -------
@@ -256,6 +268,9 @@ def query_legacy(
 
     ra, dec = float(coord.ra.deg), float(coord.dec.deg)
     radius_deg = radius_arcmin / 60.0
+    type_clause = (
+        f"AND type != '{LEGACY_POINT_SOURCE_TYPE}'" if exclude_point_sources else ""
+    )
 
     chunks: list[pd.DataFrame] = []
 
@@ -264,6 +279,7 @@ def query_legacy(
         SELECT ra, dec, mag_g, mag_r, mag_i
         FROM {LEGACY_TABLE}
         WHERE brick_primary = 1
+        {type_clause}
         AND 't' = q3c_radial_query(ra, dec, {ra:.6f}, {dec:.6f}, {radius_deg:.6f})
         ORDER BY ra
         LIMIT {int(step)}
@@ -340,10 +356,16 @@ def _add_derived_columns(df: pd.DataFrame) -> pd.DataFrame:
 # Internal helpers
 # ====================================================================
 
-def _query_survey(name: str, coord, radius_arcmin: float) -> pd.DataFrame:
+def _query_survey(
+    name: str,
+    coord,
+    radius_arcmin: float,
+    *,
+    exclude_point_sources: bool = False,
+) -> pd.DataFrame:
     """Dispatch to the appropriate query function by survey name."""
     if name == "legacy":
-        return query_legacy(coord, radius_arcmin)
+        return query_legacy(coord, radius_arcmin, exclude_point_sources=exclude_point_sources)
     elif name == "panstarrs":
         return query_panstarrs(coord, radius_arcmin)
     else:

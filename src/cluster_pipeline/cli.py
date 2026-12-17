@@ -238,7 +238,8 @@ def run(cluster_id, base_path, stages, save, save_plots, show_plots,
         from cluster_pipeline.catalog.photometry import run_photometry
         click.echo("\n--- Stage 2: Photometry ---")
         phot_dfs = run_photometry(cluster, surveys=["legacy", "panstarrs"],
-                                  radius_arcmin=cluster.search_radius)
+                                  radius_arcmin=cluster.search_radius,
+                                  exclude_point_sources=cluster.exclude_point_sources)
 
     # --- Stage 3: Matching ---
     bcgs = None
