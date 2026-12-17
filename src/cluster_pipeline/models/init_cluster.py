@@ -247,7 +247,7 @@ def _apply_values(cluster: Cluster, values: dict[str, Any]) -> None:
     for key in ("ra", "dec", "ra_offset", "dec_offset", "search_radius",
                 "redshift", "redshift_err",
                 "z_min", "z_max", "richness", "richness_err", "fov", "fov_full",
-                "psf", "bandwidth", "mag_min"):
+                "psf", "bandwidth", "mag_min", "mag_max"):
         if key in values:
             setattr(cluster, key, _safe_float(values[key]))
 

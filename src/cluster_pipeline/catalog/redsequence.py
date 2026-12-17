@@ -356,9 +356,10 @@ def apply_mag_cut(
     *,
     mag_func: callable,
     mag_min: float = DEFAULT_MAG_MIN,
+    mag_max: float | None = None,
 ) -> pd.DataFrame:
     """
-    Apply minimum magnitude cut to DataFrame.
+    Apply bright-end (and optional faint-end) magnitude cuts to DataFrame.
 
     Parameters
     ----------
@@ -368,11 +369,14 @@ def apply_mag_cut(
         Function to compute magnitude from the DataFrame.
     mag_min : float, optional
         Minimum magnitude to keep [default: 16.0].
+    mag_max : float or None, optional
+        Faint limit: keep only rows with magnitude <= mag_max. None applies
+        no faint limit [default: None].
 
     Returns
     -------
     pd.DataFrame
-        DataFrame filtered to only include rows with magnitude > mag_min.
+        DataFrame filtered to rows with mag_min < magnitude (<= mag_max).
     """
     out = df.copy()
 
@@ -380,6 +384,8 @@ def apply_mag_cut(
     has_mag = mag.notna()
     bright_enough = mag > mag_min
     keep = has_mag & bright_enough
+    if mag_max is not None:
+        keep &= mag <= mag_max
 
     return out.loc[keep].copy()
 
@@ -393,6 +399,7 @@ def fit_and_select_red_sequence(
     color_type: str = "g-r",
     survey: str = "Legacy",
     mag_min: float = DEFAULT_MAG_MIN,
+    mag_max: float | None = None,
     zmin: float | None = None,
     zmax: float | None = None,
 ) -> pd.DataFrame | None:
@@ -415,6 +422,8 @@ def fit_and_select_red_sequence(
         Survey name for labeling (e.g., "PanSTARRS", "Legacy") [default: "Legacy"]
     mag_min : float, optional
         Minimum magnitude to consider [default: 16.0]
+    mag_max : float or None, optional
+        Faint limit for photometric selection; None for no limit [default: None]
     zmin, zmax : float, optional
         Redshift bounds; defaults to cluster.z_min/z_max if None.
 
@@ -464,6 +473,7 @@ def fit_and_select_red_sequence(
         full_catalog,
         mag_func=mag_func,
         mag_min=mag_min,
+        mag_max=mag_max,
     )
 
     # Merge spec-z info from matched catalog into full photometry catalog
@@ -725,6 +735,7 @@ def run_redsequence(
         color_type=color_type,
         survey=survey,
         mag_min=cluster.mag_min,
+        mag_max=cluster.mag_max,
         zmin=z_min,
         zmax=z_max,
     )
