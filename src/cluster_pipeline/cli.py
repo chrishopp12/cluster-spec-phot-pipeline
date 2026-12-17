@@ -229,7 +229,8 @@ def run(cluster_id, base_path, stages, save, save_plots, show_plots,
         from cluster_pipeline.catalog.spectroscopy import run_spectroscopy
         click.echo("--- Stage 1: Spectroscopy ---")
         archival_df, deimos_df, manual_df = run_spectroscopy(
-            cluster, radius_arcmin=cluster.search_radius)
+            cluster, radius_arcmin=cluster.search_radius,
+            sources=None if cluster.spec_sources is None else list(cluster.spec_sources))
 
     # --- Stage 2: Photometry ---
     phot_dfs = None

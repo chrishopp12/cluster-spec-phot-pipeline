@@ -271,6 +271,13 @@ def _apply_values(cluster: Cluster, values: dict[str, Any]) -> None:
             if len(parts) == 3:
                 cluster.contour_levels = (float(parts[0]), float(parts[1]), float(parts[2]))
 
+    # Spectroscopy sources (None keeps the stage default; [] disables archival queries)
+    if "spec_sources" in values and values["spec_sources"] is not None:
+        sources = values["spec_sources"]
+        if isinstance(sources, str):
+            sources = [src.strip() for src in sources.split(",") if src.strip()]
+        cluster.spec_sources = tuple(str(src).lower() for src in sources)
+
     # X-ray fields (defaults live on the dataclass; only set what config/CLI supplied)
     if "xray_filename" in values and values["xray_filename"] is not None:
         cluster.xray_filename = str(values["xray_filename"])
