@@ -252,8 +252,9 @@ def _apply_values(cluster: Cluster, values: dict[str, Any]) -> None:
             setattr(cluster, key, _safe_float(values[key]))
 
     # Bool fields
-    if "exclude_point_sources" in values:
-        cluster.exclude_point_sources = bool(values["exclude_point_sources"])
+    for key in ("exclude_point_sources", "robust_sigma"):
+        if key in values:
+            setattr(cluster, key, bool(values[key]))
 
     # Int fields
     for key in ("phot_levels", "phot_skip"):

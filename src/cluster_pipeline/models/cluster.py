@@ -105,6 +105,7 @@ class Cluster:
     bandwidth: float = DEFAULT_BANDWIDTH
     mag_min: float = DEFAULT_MAG_MIN
     mag_max: float | None = None  # faint limit for red-sequence members; None -> no limit
+    robust_sigma: bool = False  # also write clipped dispersions with bootstrap errors
     phot_levels: int = DEFAULT_PHOT_LEVELS
     phot_skip: int = DEFAULT_PHOT_SKIP
     contour_levels: tuple[float, float, float] = DEFAULT_CONTOUR_LEVELS

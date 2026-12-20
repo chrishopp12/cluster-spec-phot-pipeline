@@ -5,14 +5,22 @@ directly — the integration fixture is too sparse (N<3 components) to reach it.
 """
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 import numpy as np
 
+from cluster_pipeline.config import save_config
+from cluster_pipeline.models.cluster import Cluster
+from cluster_pipeline.models.init_cluster import cluster_init
 from cluster_pipeline.subclusters.statistics import (
     gapper_scale,
     make_stats_table,
     robust_dispersion,
     velocity_dispersion,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _fit_covering(z):
@@ -111,3 +119,11 @@ def test_gapper_scale_matches_gaussian_sigma() -> None:
     """The gapper returns the standard deviation of a large Gaussian sample."""
     values = np.random.default_rng(2).normal(0, 5, 5000)
     assert abs(gapper_scale(values) - 5) < 0.2
+
+
+def test_robust_sigma_is_off_by_default(tmp_path: Path) -> None:
+    """The config key switches the clipped dispersions on; without it they stay off."""
+    assert Cluster(identifier="Test").robust_sigma is False
+
+    save_config(tmp_path / "Test", {"ra": 10.0, "dec": -5.0, "redshift": 0.3, "robust_sigma": True})
+    assert cluster_init("Test", base_path=tmp_path, verbose=False).robust_sigma is True

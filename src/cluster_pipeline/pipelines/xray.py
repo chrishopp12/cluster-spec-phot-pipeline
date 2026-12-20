@@ -45,6 +45,7 @@ from cluster_pipeline.subclusters.statistics import (
     process_redshifts,
     analyze_group,
     build_subcluster_summary,
+    write_robust_kinematics,
 )
 from cluster_pipeline.plotting.subclusters import (
     plot_subcluster_members_and_regions,
@@ -190,6 +191,12 @@ def run_subcluster_analysis(
             sv = stats.get("sigma_v", 0)
             zm = stats.get("z_mean", 0)
             print(f"    Subcluster {label}: N_spec={n}, z_mean={zm:.4f}, sigma_v={sv:.1f} km/s")
+
+        if cluster.robust_sigma:
+            print("    Clipped dispersions with bootstrap errors:")
+            for row in write_robust_kinematics(cluster, subclusters).itertuples():
+                print(f"      {row.sample}: N={row.n_used} of {row.n_spec}, z_mean={row.z_mean:.5f}, "
+                      f"sigma_v={row.sigma_v:.0f} +/- {row.sigma_v_err:.0f} km/s ({row.estimator})")
 
         # Subcluster summary table
         try:
