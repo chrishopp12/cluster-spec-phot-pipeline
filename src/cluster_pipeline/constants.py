@@ -160,6 +160,15 @@ DEFAULT_AD_MC_SAMPLES = 9999   # Monte-Carlo resamples for the AD-normality p-va
 DEFAULT_AD_SEED = 1234         # Fixed RNG seed so the Monte-Carlo AD p-value is reproducible run-to-run
 
 # ------------------------------------
+# Robust Kinematics (opt-in, robust_sigma)
+# ------------------------------------
+DEFAULT_CLIP_SIGMA = 3.0          # Velocity clipping threshold, in units of the robust dispersion
+DEFAULT_BIWEIGHT_MIN_N = 15       # Biweight scale from this sample size up; gapper below it
+DEFAULT_DISPERSION_MIN_N = 5      # Smallest sample that gets a dispersion
+DEFAULT_BOOTSTRAP_SAMPLES = 1000  # Bootstrap resamples for the mean-redshift and dispersion errors
+DEFAULT_BOOTSTRAP_SEED = 1234     # Fixed RNG seed so the bootstrap errors are reproducible run-to-run
+
+# ------------------------------------
 # Imaging
 # ------------------------------------
 DEFAULT_IMAGE_PIXELS = (802, 800)  # Width, height for HiPS optical image queries

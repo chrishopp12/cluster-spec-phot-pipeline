@@ -18,6 +18,8 @@ Data products:
   - Tables/{id}_subclusters.tex     Subcluster summary deluxetable
   - Tables/BCG_velocity_pairs.csv   Pairwise BCG-BCG velocity differences
   - subclusters.csv                 Per-subcluster definitions + BCG dv
+  - Tables/subcluster_kinematics.csv  Clipped dispersions with bootstrap
+                                    errors (only with robust_sigma)
   - Images/*.pdf                    GMM/velocity histograms, per-component stats
 
 Requirements:
@@ -29,6 +31,8 @@ Requirements:
 Notes:
   - Velocity dispersions use astropy biweight_location / midvariance
     (outlier-robust) rather than plain mean/std.
+  - robust_dispersion() adds iterative clipping and bootstrap errors, and
+    switches to the gapper for small samples (Beers et al. 1990).
   - Delta-v uses the cluster rest frame: dv = c*(z2-z1)/(1+z_mean).
   - Plotting is delegated to plotting.subclusters via lazy import to keep
     analysis and visualization separated.
@@ -37,6 +41,8 @@ Notes:
 from __future__ import annotations
 
 import os
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -46,14 +52,30 @@ from matplotlib.ticker import MultipleLocator, FormatStrFormatter
 from sklearn.mixture import GaussianMixture
 
 from astropy.table import Table
-from astropy.stats import biweight_location, biweight_midvariance
+from astropy.stats import biweight_location, biweight_midvariance, biweight_scale
 from astropy.constants import c
 from astropy import units as u
 
 import scipy.stats
 
 from cluster_pipeline.plotting.common import finalize_figure
-from cluster_pipeline.constants import DEFAULT_GMM_MAX_COMPONENTS, DEFAULT_GMM_MIN_GALAXIES, DEFAULT_GMM_BROAD_THRESHOLD, GAUSSIAN_SIGMA_MULTIPLIER, DEFAULT_AD_MC_SAMPLES, DEFAULT_AD_SEED
+from cluster_pipeline.constants import (
+    DEFAULT_GMM_MAX_COMPONENTS,
+    DEFAULT_GMM_MIN_GALAXIES,
+    DEFAULT_GMM_BROAD_THRESHOLD,
+    GAUSSIAN_SIGMA_MULTIPLIER,
+    DEFAULT_AD_MC_SAMPLES,
+    DEFAULT_AD_SEED,
+    DEFAULT_CLIP_SIGMA,
+    DEFAULT_BIWEIGHT_MIN_N,
+    DEFAULT_DISPERSION_MIN_N,
+    DEFAULT_BOOTSTRAP_SAMPLES,
+    DEFAULT_BOOTSTRAP_SEED,
+)
+
+if TYPE_CHECKING:
+    from cluster_pipeline.models.cluster import Cluster
+    from cluster_pipeline.models.subcluster import Subcluster
 
 
 def fit_gaussian_model(z, max_components=DEFAULT_GMM_MAX_COMPONENTS, min_galaxies=DEFAULT_GMM_MIN_GALAXIES, broad_threshold=DEFAULT_GMM_BROAD_THRESHOLD, verbose=True):
@@ -345,6 +367,155 @@ def velocity_dispersion(zs):
     z_mean = biweight_location(zs)
     vels = c.to('km/s').value * (zs - z_mean) / (1 + z_mean)
     return z_mean, np.sqrt(biweight_midvariance(vels)), vels
+
+
+def gapper_scale(values: np.ndarray) -> float:
+    """Estimate the scale of a sample from the gaps between its sorted values.
+
+    Parameters
+    ----------
+    values : np.ndarray
+        Sample values, at least two.
+
+    Returns
+    -------
+    scale : float
+        Gapper scale, equal to the standard deviation for a Gaussian sample.
+
+    Notes
+    -----
+    - Less sensitive to outliers than the standard deviation, and more stable
+      than the biweight for small samples (Beers et al. 1990).
+    """
+    ordered = np.sort(values)
+    n_values = ordered.size
+    weights = np.arange(1, n_values) * np.arange(n_values - 1, 0, -1)
+    scale = np.sqrt(np.pi) / (n_values * (n_values - 1)) * np.sum(weights * np.diff(ordered))
+    return float(scale)
+
+
+def _clipped_dispersion(redshifts: np.ndarray, clip_sigma: float) -> tuple[float, float, int]:
+    """Clip velocity outliers iteratively and measure the surviving sample.
+
+    Parameters
+    ----------
+    redshifts : np.ndarray
+        Member redshifts, at least DEFAULT_DISPERSION_MIN_N.
+    clip_sigma : float
+        Clipping threshold in units of the dispersion.
+
+    Returns
+    -------
+    z_mean : float
+        Biweight mean redshift of the surviving members.
+    sigma_v : float
+        Rest-frame velocity dispersion in km/s.
+    n_used : int
+        Number of surviving members.
+    """
+    kept = redshifts
+    while True:
+        z_mean = biweight_location(kept)
+        velocities = c.to('km/s').value * (kept - z_mean) / (1 + z_mean)
+        if kept.size >= DEFAULT_BIWEIGHT_MIN_N:
+            sigma_v = biweight_scale(velocities)
+        else:
+            sigma_v = gapper_scale(velocities)
+
+        inside = np.abs(velocities) <= clip_sigma * sigma_v
+        if inside.all() or inside.sum() < DEFAULT_DISPERSION_MIN_N:
+            return float(z_mean), float(sigma_v), kept.size
+        kept = kept[inside]
+
+
+def robust_dispersion(
+    redshifts: np.ndarray,
+    *,
+    clip_sigma: float = DEFAULT_CLIP_SIGMA,
+    n_bootstrap: int = DEFAULT_BOOTSTRAP_SAMPLES,
+    seed: int = DEFAULT_BOOTSTRAP_SEED,
+) -> dict[str, float | int | str]:
+    """Measure a clipped velocity dispersion with bootstrap errors.
+
+    Parameters
+    ----------
+    redshifts : np.ndarray
+        Member redshifts. Non-finite values are ignored.
+    clip_sigma : float
+        Iterative clipping threshold in units of the dispersion. [default: 3.0]
+    n_bootstrap : int
+        Number of bootstrap resamples. [default: 1000]
+    seed : int
+        Random seed for the resampling. [default: 1234]
+
+    Returns
+    -------
+    kinematics : dict[str, float | int | str]
+        n_spec, n_used, z_mean, z_mean_err, sigma_v, sigma_v_err, sigma_v_16,
+        sigma_v_84 (km/s) and estimator (biweight, gapper or none).
+
+    Notes
+    -----
+    - The estimator is the biweight scale for DEFAULT_BIWEIGHT_MIN_N or more
+      surviving members and the gapper below that.
+    - Each resample is clipped again, so the errors include the uncertainty in
+      which members survive. Errors are half the 16th-84th percentile range.
+    - Below DEFAULT_DISPERSION_MIN_N members only the mean redshift is reported.
+    """
+    finite = np.asarray(redshifts, dtype=float)
+    finite = finite[np.isfinite(finite)]
+    kinematics = {
+        "n_spec": finite.size, "n_used": finite.size,
+        "z_mean": float(np.mean(finite)) if finite.size else np.nan, "z_mean_err": np.nan,
+        "sigma_v": np.nan, "sigma_v_err": np.nan, "sigma_v_16": np.nan, "sigma_v_84": np.nan,
+        "estimator": "none",
+    }
+    if finite.size < DEFAULT_DISPERSION_MIN_N:
+        return kinematics
+
+    z_mean, sigma_v, n_used = _clipped_dispersion(finite, clip_sigma)
+    rng = np.random.default_rng(seed)
+    resamples = rng.choice(finite, size=(n_bootstrap, finite.size))
+    draws = np.array([_clipped_dispersion(resample, clip_sigma)[:2] for resample in resamples])
+    z_low, z_high = np.percentile(draws[:, 0], [16, 84])
+    sigma_low, sigma_high = np.percentile(draws[:, 1], [16, 84])
+
+    kinematics.update({
+        "n_used": n_used,
+        "z_mean": z_mean, "z_mean_err": (z_high - z_low) / 2,
+        "sigma_v": sigma_v, "sigma_v_err": (sigma_high - sigma_low) / 2,
+        "sigma_v_16": sigma_low, "sigma_v_84": sigma_high,
+        "estimator": "biweight" if n_used >= DEFAULT_BIWEIGHT_MIN_N else "gapper",
+    })
+    return kinematics
+
+
+def write_robust_kinematics(cluster: Cluster, subclusters: list[Subcluster]) -> pd.DataFrame:
+    """Write clipped dispersions for the whole cluster and each subcluster.
+
+    Parameters
+    ----------
+    cluster : Cluster
+        Cluster with z_min, z_max, spec_file and tables_path.
+    subclusters : list[Subcluster]
+        Subclusters with spec_members populated.
+
+    Returns
+    -------
+    kinematics_df : pd.DataFrame
+        One row per sample, also written to Tables/subcluster_kinematics.csv.
+        The first row holds every spectroscopic member in the redshift window.
+    """
+    spec_z = pd.read_csv(cluster.spec_file)["z"].to_numpy()
+    samples = {"All members": spec_z[(spec_z > cluster.z_min) & (spec_z < cluster.z_max)]}
+    for sub in subclusters:
+        samples[sub.label] = sub.spec_members["z"].to_numpy()
+
+    kinematics_df = pd.DataFrame(
+        [{"sample": label, **robust_dispersion(redshifts)} for label, redshifts in samples.items()]
+    )
+    kinematics_df.to_csv(Path(cluster.tables_path) / "subcluster_kinematics.csv", index=False)
+    return kinematics_df
 
 
 def get_velocities(gaussians, z, verbose=False):
