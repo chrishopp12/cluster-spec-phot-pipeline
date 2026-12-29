@@ -176,9 +176,8 @@ def radio_contour_levels(
     """Build a geometric ladder of radio contour levels.
 
     Levels are ``start_sigma * sigma * contour_step ** k`` for
-    ``k = 0 .. n_levels - 1``. The default ``contour_step`` of sqrt(2)
-    gives the canonical doubling-every-two-levels ladder
-    (e.g. 3, 6, 12, 24 sigma).
+    ``k = 0 .. n_levels - 1``. The default ``contour_step`` of 2 doubles
+    the level at each step (e.g. 4, 8, 16, 32 sigma).
 
     Parameters
     ----------

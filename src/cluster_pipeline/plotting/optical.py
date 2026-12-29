@@ -460,20 +460,20 @@ def add_radio_contours(
     radio_fits_file : str
         Path to the radio FITS image.
     color : str, optional
-        Contour color (default: 'white').
+        Contour color (default: light green).
     n_levels : int, optional
-        Number of contour levels (default: 12).
+        Number of contour levels (default: 6).
     start_sigma : float, optional
         Lowest contour in units of sigma above the noise (default: 4.0).
     contour_step : float, optional
-        Geometric ratio between successive levels (default: sqrt 2).
+        Geometric ratio between successive levels (default: 2).
     smooth_pix : float, optional
         Gaussian smoothing kernel in pixels applied before contouring; 0
         disables smoothing (default: 0.0).
     linewidth : float, optional
-        Contour line width in points (default: 0.6).
+        Contour line width in points (default: 0.7).
     outline : bool, optional
-        Draw a contrasting halo stroke behind each contour (default: True).
+        Draw a contrasting halo stroke behind each contour (default: False).
     outline_color : str, optional
         Halo stroke color (default: 'black').
     outline_extra : float, optional

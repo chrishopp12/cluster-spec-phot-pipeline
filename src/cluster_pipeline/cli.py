@@ -122,9 +122,9 @@ def main():
 @click.option("--radio-start-sigma", type=float, default=None,
               help="Lowest radio contour in units of sigma (default: 4.0).")
 @click.option("--radio-n-levels", type=int, default=None,
-              help="Number of radio contour levels (default: 12).")
+              help="Number of radio contour levels (default: 6).")
 @click.option("--radio-contour-step", type=float, default=None,
-              help="Geometric step between radio contour levels (default: sqrt 2).")
+              help="Geometric step between radio contour levels (default: 2).")
 def run(cluster_id, base_path, stages, save, save_plots, show_plots,
         verbose, diagnostics,
         ra, dec, redshift, z_min, z_max, fov, fov_full, ra_offset, dec_offset,

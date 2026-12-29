@@ -108,12 +108,12 @@ DEFAULT_XRAY_QPB_EXCLUDE_ARCMIN = 6.0  # Cluster region excluded from the partic
 DEFAULT_RADIO_FILENAME = None            # Radio FITS path relative to Radio/ (set per-cluster in config.yaml)
 DEFAULT_RADIO_FOV_ARCMIN = None          # Radio overlay zoom FOV in arcmin; None -> cluster.fov
 DEFAULT_RADIO_START_SIGMA = 4.0          # Lowest radio contour, in units of sigma above the noise
-DEFAULT_RADIO_N_LEVELS = 12              # Number of radio contour levels
-DEFAULT_RADIO_CONTOUR_STEP = 2 ** 0.5    # Geometric ratio between successive radio contour levels (sqrt 2)
+DEFAULT_RADIO_N_LEVELS = 6               # Number of radio contour levels
+DEFAULT_RADIO_CONTOUR_STEP = 2.0         # Geometric ratio between successive radio contour levels
 DEFAULT_RADIO_SMOOTH_PIX = 0.0           # Gaussian smoothing (pixels) applied before contouring (0 = none)
-DEFAULT_RADIO_COLOR = "white"            # Radio contour color
-DEFAULT_RADIO_LINEWIDTH = 0.6            # Radio contour linewidth (points)
-DEFAULT_RADIO_OUTLINE = True             # Draw a contrasting halo stroke behind each radio contour
+DEFAULT_RADIO_COLOR = "#6fdc6f"          # Radio contour color (light green)
+DEFAULT_RADIO_LINEWIDTH = 0.7            # Radio contour linewidth (points)
+DEFAULT_RADIO_OUTLINE = False            # Draw a contrasting halo stroke behind each radio contour
 DEFAULT_RADIO_OUTLINE_COLOR = "black"    # Halo stroke color
 DEFAULT_RADIO_OUTLINE_EXTRA = 1.6        # Extra linewidth (points) for the halo stroke beyond the contour
 DEFAULT_RADIO_MASK_COMPACT = False       # NaN-mask catalogued compact sources before contouring
