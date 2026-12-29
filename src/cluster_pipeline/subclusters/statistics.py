@@ -60,6 +60,7 @@ import scipy.stats
 
 from cluster_pipeline.plotting.common import finalize_figure
 from cluster_pipeline.constants import (
+    TEXT_WIDTH_IN,
     DEFAULT_GMM_MAX_COMPONENTS,
     DEFAULT_GMM_MIN_GALAXIES,
     DEFAULT_GMM_BROAD_THRESHOLD,
@@ -302,7 +303,7 @@ def make_stats_table(
             print("")
 
         if make_plots:
-            fig, axes = plt.subplots(1, 2, figsize=(14, 7))
+            fig, axes = plt.subplots(1, 2, figsize=(TEXT_WIDTH_IN, 3.55))
 
             # Histogram + PDF
             axes[0].hist(z_subset, bins=bins, density=True, alpha=0.6, color="b")
