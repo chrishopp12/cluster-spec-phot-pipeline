@@ -584,15 +584,42 @@ def _bcgs_from_csv(path: str) -> list[BCG]:
     return bcgs
 
 
+def _label_offsets(points: np.ndarray) -> list[np.ndarray]:
+    """Choose a spot beside each marker that is clear of other markers and labels.
+
+    Parameters
+    ----------
+    points : np.ndarray
+        Marker positions on the page, in points, with shape (n, 2).
+
+    Returns
+    -------
+    offsets : list[np.ndarray]
+        Offset from each marker to the center of its label, in points.
+    """
+    occupied = [np.asarray(point) for point in points]
+    offsets = []
+    for index, point in enumerate(points):
+        spots = point + LABEL_SPOTS
+        others = np.array(occupied[:index] + occupied[index + 1:]).reshape(-1, 2)
+        if len(others) == 0:
+            best = 0
+        else:
+            distances = np.linalg.norm(spots[:, np.newaxis] - others, axis=2)
+            # The first spot with enough room, or else the roomiest one
+            best = int(np.argmax(np.minimum(distances.min(axis=1), LABEL_CLEARANCE)))
+        offsets.append(LABEL_SPOTS[best])
+        occupied.append(spots[best])
+    return offsets
+
+
 def overlay_bcg_markers(
     ax: plt.Axes,
     bcgs: list[BCG] | str,
     background: str = "light",
-    zorder: int = 11,
-    legend: bool = True,
-    legend_loc: str = "upper left",
+    zorder: int = 150,
 ) -> plt.Axes:
-    """Overlay BCG markers on a WCS-aware matplotlib axis.
+    """Mark BCGs on a WCS-aware axis, each with its label beside it.
 
     Parameters
     ----------
@@ -602,63 +629,63 @@ def overlay_bcg_markers(
         BCG objects to plot, or path to a BCGs.csv file for backward
         compatibility.
     background : str
-        ``"light"`` or ``"dark"`` -- controls the primary marker color for
-        BCG 1 (black on light backgrounds, white on dark). [default: "light"]
+        ``"light"`` or ``"dark"`` -- controls the color of BCG 1 and of the
+        labels (black on light backgrounds, white on dark). [default: "light"]
     zorder : int
-        Z-order for the marker layer. [default: 11]
-    legend : bool
-        Whether to add a legend. [default: True]
-    legend_loc : str
-        Legend location string passed to ``ax.legend``. [default: "upper left"]
+        Z-order for the markers and labels. [default: 150]
 
     Returns
     -------
-    matplotlib.axes.Axes
+    ax : matplotlib.axes.Axes
         The input axis, for optional chaining.
     """
     # Accept either a list of BCG objects or a CSV path (backward compat)
     if isinstance(bcgs, (str, os.PathLike)):
         bcgs = _bcgs_from_csv(str(bcgs))
 
-    handles = []
+    if len(bcgs) == 0:
+        return ax
+
+    text_color, edge_color = ("black", "white") if background == "light" else ("white", "black")
+    sky = ax.get_transform("icrs")
+    on_screen = sky.transform([(bcg.ra, bcg.dec) for bcg in bcgs])
+    offsets = _label_offsets(on_screen * 72 / ax.figure.dpi)
+
     for i, bcg in enumerate(bcgs):
-        # --- color ---
-        # Allow BCG objects to carry an explicit color (future-proofing);
-        # fall back to the default palette.
+        # Explicit BCG color, else the palette; BCG 1 follows the background
         color = getattr(bcg, "color", None) or _BCG_COLORS[i % len(_BCG_COLORS)]
-
-        # Swap the first BCG's color based on background
         if i == 0:
-            color = "black" if background == "light" else "white"
+            color = text_color
 
-        # --- marker style ---
         # Stars for the first 5 (bcg_id 1-5), circles for the rest
-        marker = "*" if bcg.bcg_id <= 5 else "o"
-
-        # --- label ---
-        z_str = "unknown" if bcg.z is None else f"{bcg.z:.3f}"
-        if bcg.label:
-            display_label = f"BCG {bcg.label} (z = {z_str})"
-        else:
-            display_label = f"BCG {bcg.bcg_id} (z = {z_str})"
-
-        # --- plot ---
         coord = make_skycoord([bcg.ra], [bcg.dec])
-        sc = ax.scatter(
+        ax.scatter(
             coord.ra.deg,
             coord.dec.deg,
-            marker=marker,
+            marker="*" if bcg.bcg_id <= 5 else "o",
             edgecolor=color,
             facecolor="none",
+            linewidth=0.8,
             s=DEFAULT_MARKER_SIZE_BCG,
             zorder=zorder,
-            transform=ax.get_transform("icrs"),
-            label=display_label,
+            transform=sky,
         )
-        if legend:
-            handles.append(sc)
-
-    if legend and handles:
-        ax.legend(loc=legend_loc, fontsize=10, frameon=True)
+        # A label starts beside its marker and extends away from it
+        x_offset, y_offset = offsets[i]
+        side = int(np.sign(x_offset))
+        ax.annotate(
+            str(bcg.label or bcg.bcg_id),
+            (coord.ra.deg[0], coord.dec.deg[0]),
+            xycoords=sky,
+            xytext=(x_offset - 2 * side, y_offset),
+            textcoords="offset points",
+            ha={-1: "right", 0: "center", 1: "left"}[side],
+            va="center",
+            color=text_color,
+            fontweight="bold",
+            path_effects=_halo(edge_color),
+            annotation_clip=True,
+            zorder=zorder,
+        )
 
     return ax
