@@ -77,6 +77,7 @@ from cluster_pipeline.constants import (
     TEXT_WIDTH_IN,
     TICK_SIZE_PT,
 )
+from cluster_pipeline.models.subcluster import subcluster_names
 from cluster_pipeline.plotting.common import (
     COLORBAR_MARGINS,
     IMAGE_MARGINS,
@@ -330,16 +331,14 @@ def plot_subcluster_members_and_regions(
     # Subcluster member points
     scatter_handles = []
     labels = []
+    names = subcluster_names(legend_subs)
     for i, spec in enumerate(spec_groups):
         color = colors[i] if colors[i] is not None else f"C{i}"
         sc1 = ax.scatter(spec['RA'], spec['Dec'], s=DEFAULT_MARKER_SIZE_MEMBER,
                          facecolors=color, linewidths=0, zorder=11,
                          transform=ax.get_transform('icrs'))
         scatter_handles.append(sc1)
-        # Use the subcluster's display_label so panel-specific labels
-        # (e.g. "1a", "1b") flow through from config.yaml
-        sub_label = legend_subs[i].display_label if i < len(legend_subs) else str(i + 1)
-        labels.append(f"Subcluster {sub_label}")
+        labels.append(f"Subcluster {names[i] if i < len(names) else i + 1}")
         if phot_groups is not None:
             phot = phot_groups[i]
             ax.scatter(phot['RA'], phot['Dec'], s=DEFAULT_MARKER_SIZE_MEMBER,
@@ -615,6 +614,7 @@ def plot_stacked_redshift_histograms(
     ax_all_z = axes_in_inches(fig, left, bottom, panel_width, all_z_height)
 
     # Subcluster histograms
+    names = subcluster_names(subclusters)
     for i, (z_vals, (_, z_mean, _)) in enumerate(zip(z_data, vel_data)):
         ax = axes[i]
         ax.hist(z_vals, bins=hist_bins, color=_bar_color(colors[i]), edgecolor='black')
@@ -627,7 +627,7 @@ def plot_stacked_redshift_histograms(
 
         _mark_mean(ax, z_mean)
         _mark_bcg(ax, subclusters[i].primary_bcg)
-        _name_panel(ax, f"Subcluster {subclusters[i].label}")
+        _name_panel(ax, f"Subcluster {names[i]}")
 
     # Combined histogram
     ax_comb = axes[-1]
@@ -1237,6 +1237,7 @@ def plot_subcluster_regions_and_histograms(
     ax_img = axes_in_inches(fig, left, bottom, panel, panel, projection=wcs_optical)
 
     # ---------------- Top Panels: Histograms ----------------
+    names = subcluster_names(active_subs)
     for i, ax in enumerate(ax_list):
         # Each histogram panel corresponds to active_subs[i] (combined/dominant list),
         # not subclusters[i] (the full list)
@@ -1247,7 +1248,7 @@ def plot_subcluster_regions_and_histograms(
         _set_redshift_ticks(ax)
         _mark_mean(ax, vel_data[i][1])
         _mark_bcg(ax, sub.primary_bcg)
-        _name_panel(ax, f"Subcluster {sub.display_label}")
+        _name_panel(ax, f"Subcluster {names[i]}")
         if i < n_subclusters - 1:
             ax.tick_params(bottom=False, labelbottom=False)
             ax.yaxis.set_major_formatter(FuncFormatter(lambda x, _: '' if x == 0 else f'{int(x)}'))

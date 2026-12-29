@@ -60,6 +60,7 @@ import scipy.stats
 
 from cluster_pipeline.plotting.common import finalize_figure
 from cluster_pipeline.constants import (
+    DEFAULT_LABELS,
     TEXT_WIDTH_IN,
     DEFAULT_GMM_MAX_COMPONENTS,
     DEFAULT_GMM_MIN_GALAXIES,
@@ -828,7 +829,10 @@ def build_subcluster_summary(
     bcg_sigz_list = []
     bcg_id_str = []
     for sub in subclusters:
-        bcg_id_str.append(str(sub.bcg_id))
+        bcg_label = sub.primary_bcg.label
+        if not bcg_label or bcg_label == str(sub.bcg_id):
+            bcg_label = DEFAULT_LABELS[(sub.bcg_id - 1) % len(DEFAULT_LABELS)]
+        bcg_id_str.append(bcg_label)
         bcg_z_list.append(sub.primary_bcg.z)
         bcg_sigz_list.append(sub.primary_bcg.sigma_z)
 

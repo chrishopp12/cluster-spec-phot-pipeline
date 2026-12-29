@@ -32,6 +32,7 @@ import pandas as pd
 import numpy as np
 
 from cluster_pipeline.models.cluster import Cluster
+from cluster_pipeline.models.subcluster import subcluster_names
 
 
 # ====================================================================
@@ -390,6 +391,7 @@ def export_subcluster_summary_table(
     lines.append(r"\startdata")
     lines.append(f"All & {cluster_props[2]} & --- & --- & {cluster_props[0]:.4f} & {round(cluster_props[1], -1):.0f} \\\\")
 
+    names = subcluster_names(subclusters)
     for i, sub in enumerate(subclusters):
         stats = group_stats.get(sub.label)
         if stats is None:
@@ -399,7 +401,7 @@ def export_subcluster_summary_table(
         sigma_v = stats["sigma_v"]
         bcg_z = bcg_z_list[i]
         bcg_z_str = f"{bcg_z:.3f}" if bcg_z is not None else "---"
-        lines.append(f"{bcg_id_str[i]} & {nmem} & {sub.label} & {bcg_z_str} & {z_mean:.4f} & {round(sigma_v, -1):.0f}  \\\\")
+        lines.append(f"{names[i]} & {nmem} & {bcg_id_str[i]} & {bcg_z_str} & {z_mean:.4f} & {round(sigma_v, -1):.0f}  \\\\")
 
     lines.append(r"\enddata")
     lines.append(r"\end{deluxetable}")
