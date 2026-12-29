@@ -201,9 +201,24 @@ DEFAULT_LEGEND_LOC = "upper right"
 DEFAULT_SAVE_PLOTS = True
 DEFAULT_SHOW_PLOTS = False
 DEFAULT_DPI = 450                  # Figure save resolution (dots per inch)
+DEFAULT_SCREEN_DPI = 200           # Resolution of figures shown on screen (dots per inch)
 DEFAULT_CMAP_XRAY = "magma"        # Colormap for X-ray surface-brightness images
 DEFAULT_CMAP_DENSITY = "inferno"   # Colormap for galaxy-density contour fills
-DEFAULT_MARKER_SIZE_BCG = 200      # Scatter marker size for BCG overlays
+DEFAULT_MARKER_SIZE_BCG = 64       # BCG marker area (points^2); 8 pt across
+DEFAULT_MARKER_SIZE_MEMBER = 4     # Subcluster member marker area (points^2)
+DEFAULT_MARKER_SIZE_REDSHIFT = 9   # Marker area for members colored by redshift (points^2)
+DEFAULT_CONTOUR_LINEWIDTH = 0.7    # X-ray and density contour linewidth (points)
+DEFAULT_MAP_CONTOUR_LINEWIDTH = 0.6   # The same, under points on a white background
+
+# Figures are drawn at their printed width, so these are sizes on the page
+COLUMN_WIDTH_IN = 3.39             # One journal column (AASTeX v7, Open Journal)
+TEXT_WIDTH_IN = 7.10               # Both columns
+LABEL_SIZE_PT = 10.0               # Axis labels
+TICK_SIZE_PT = 9.0                 # Tick labels and panel names
+SMALL_SIZE_PT = 8.0                # Legends, insets, and notes
+HISTOGRAM_HEIGHT_IN = 0.50         # Mean height of the tallest bars in a stack of histograms
+NAME_STRIP_IN = 0.19               # Room for a panel's name above its tallest bar
+REDSHIFT_MARGIN_IN = 0.18          # Right margin that fits half of a label at the end of a redshift axis
 
 # ------------------------------------
 # Pipeline
