@@ -108,12 +108,12 @@ DEFAULT_XRAY_QPB_EXCLUDE_ARCMIN = 6.0  # Cluster region excluded from the partic
 DEFAULT_RADIO_FILENAME = None            # Radio FITS path relative to Radio/ (set per-cluster in config.yaml)
 DEFAULT_RADIO_FOV_ARCMIN = None          # Radio overlay zoom FOV in arcmin; None -> cluster.fov
 DEFAULT_RADIO_START_SIGMA = 4.0          # Lowest radio contour, in units of sigma above the noise
-DEFAULT_RADIO_N_LEVELS = 12              # Number of radio contour levels
-DEFAULT_RADIO_CONTOUR_STEP = 2 ** 0.5    # Geometric ratio between successive radio contour levels (sqrt 2)
+DEFAULT_RADIO_N_LEVELS = 6               # Number of radio contour levels
+DEFAULT_RADIO_CONTOUR_STEP = 2.0         # Geometric ratio between successive radio contour levels
 DEFAULT_RADIO_SMOOTH_PIX = 0.0           # Gaussian smoothing (pixels) applied before contouring (0 = none)
-DEFAULT_RADIO_COLOR = "white"            # Radio contour color
-DEFAULT_RADIO_LINEWIDTH = 0.6            # Radio contour linewidth (points)
-DEFAULT_RADIO_OUTLINE = True             # Draw a contrasting halo stroke behind each radio contour
+DEFAULT_RADIO_COLOR = "#6fdc6f"          # Radio contour color (light green)
+DEFAULT_RADIO_LINEWIDTH = 0.7            # Radio contour linewidth (points)
+DEFAULT_RADIO_OUTLINE = False            # Draw a contrasting halo stroke behind each radio contour
 DEFAULT_RADIO_OUTLINE_COLOR = "black"    # Halo stroke color
 DEFAULT_RADIO_OUTLINE_EXTRA = 1.6        # Extra linewidth (points) for the halo stroke beyond the contour
 DEFAULT_RADIO_MASK_COMPACT = False       # NaN-mask catalogued compact sources before contouring
@@ -186,7 +186,7 @@ DEFAULT_RADIUS_ARCMIN = 2.5  # Subcluster member-assignment radius in arcmin
 
 DEFAULT_COLORS = [
     "white", "tab:green", "tab:purple", "tab:cyan", "tab:pink",
-    "gold", "tab:orange", "tab:green", "tab:purple", "tab:pink",
+    "gold", "magenta", "tab:green", "tab:purple", "tab:pink",
 ]
 
 DEFAULT_LABELS = [
@@ -200,10 +200,25 @@ DEFAULT_LABELS = [
 DEFAULT_LEGEND_LOC = "upper right"
 DEFAULT_SAVE_PLOTS = True
 DEFAULT_SHOW_PLOTS = False
-DEFAULT_DPI = 450                  # Figure save resolution (dots per inch)
+DEFAULT_DPI = 600                  # Resolution of images inside saved figures (dots per inch)
+DEFAULT_SCREEN_DPI = 200           # Resolution of figures shown on screen (dots per inch)
 DEFAULT_CMAP_XRAY = "magma"        # Colormap for X-ray surface-brightness images
 DEFAULT_CMAP_DENSITY = "inferno"   # Colormap for galaxy-density contour fills
-DEFAULT_MARKER_SIZE_BCG = 200      # Scatter marker size for BCG overlays
+DEFAULT_MARKER_SIZE_BCG = 64       # BCG marker area (points^2); 8 pt across
+DEFAULT_MARKER_SIZE_MEMBER = 4     # Subcluster member marker area (points^2)
+DEFAULT_MARKER_SIZE_REDSHIFT = 9   # Marker area for members colored by redshift (points^2)
+DEFAULT_CONTOUR_LINEWIDTH = 0.7    # X-ray and density contour linewidth (points)
+DEFAULT_MAP_CONTOUR_LINEWIDTH = 0.6   # The same, under points on a white background
+
+# Figures are drawn at their printed width, so these are sizes on the page
+COLUMN_WIDTH_IN = 3.39             # One journal column (AASTeX v7, Open Journal)
+TEXT_WIDTH_IN = 7.10               # Both columns
+LABEL_SIZE_PT = 10.0               # Axis labels
+TICK_SIZE_PT = 9.0                 # Tick labels and panel names
+SMALL_SIZE_PT = 8.0                # Legends, insets, and notes
+HISTOGRAM_HEIGHT_IN = 0.50         # Mean height of the tallest bars in a stack of histograms
+NAME_STRIP_IN = 0.19               # Room for a panel's name above its tallest bar
+REDSHIFT_MARGIN_IN = 0.18          # Right margin that fits half of a label at the end of a redshift axis
 
 # ------------------------------------
 # Pipeline

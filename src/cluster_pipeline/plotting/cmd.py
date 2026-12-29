@@ -52,7 +52,16 @@ from cluster_pipeline.utils import get_color_mag_functions, split_members_by_spe
 from cluster_pipeline.utils.coordinates import skycoord_from_df
 from cluster_pipeline.io.catalogs import get_redseq_filename
 from cluster_pipeline.plotting.common import finalize_figure, make_simple_wcs, evaluate_kde_grid
-from cluster_pipeline.constants import DEFAULT_BANDWIDTH, DEFAULT_KDE_GRID_SIZE, DEFAULT_CMAP_DENSITY, COL_RA, COL_DEC, COL_Z
+from cluster_pipeline.constants import (
+    COL_DEC,
+    COL_RA,
+    COL_Z,
+    COLUMN_WIDTH_IN,
+    DEFAULT_BANDWIDTH,
+    DEFAULT_CMAP_DENSITY,
+    DEFAULT_KDE_GRID_SIZE,
+    TEXT_WIDTH_IN,
+)
 
 if TYPE_CHECKING:
     from cluster_pipeline.models.cluster import Cluster
@@ -118,13 +127,13 @@ def plot_color_magnitude(
         Legend label for the spectroscopic overlay. [default: "Spec-z members"]
     """
     if ax is None:
-        fig, ax = plt.subplots(figsize=(6, 4))
+        fig, ax = plt.subplots(figsize=(COLUMN_WIDTH_IN, 2.3))
 
     # Main photometric scatter
     valid = phot_df[[color_col, mag_col]].dropna()
     ax.scatter(
         valid[mag_col], valid[color_col],
-        s=5, color=color, label="All photometric sources",
+        s=1, color=color, label="All photometric sources",
     )
 
     # Optional spectroscopic overlay
@@ -138,8 +147,8 @@ def plot_color_magnitude(
         if not spec_valid.empty:
             ax.scatter(
                 spec_valid[mag_col], spec_valid[color_col],
-                s=20, color="crimson", marker="o",
-                label=overlay_label, edgecolor="black",
+                s=6, color="crimson", marker="o",
+                label=overlay_label, edgecolor="black", linewidth=0.5,
             )
 
     ax.set_xlim(xlim)
@@ -196,7 +205,7 @@ def plot_all_color_magnitude(
     z_min = z_min if z_min is not None else cluster.z_min
     z_max = z_max if z_max is not None else cluster.z_max
 
-    fig, axs = plt.subplots(2, 3, figsize=(16, 12), sharex=False, sharey=False)
+    fig, axs = plt.subplots(2, 3, figsize=(TEXT_WIDTH_IN, 5.3), sharex=False, sharey=False)
 
     # -- PanSTARRS row --
     plot_color_magnitude(
@@ -306,20 +315,20 @@ def plot_spatial(
     wcs = make_simple_wcs(ra_min, ra_max, dec_min, dec_max, 1000)
 
     # WCS-aware figure
-    fig = plt.figure(figsize=(8, 8))
+    fig = plt.figure(figsize=(TEXT_WIDTH_IN, 6.0))
     ax = fig.add_subplot(111, projection=wcs)
 
     if phot_df is not None:
         ax.scatter(
             phot_coords.ra.deg, phot_coords.dec.deg,
             transform=ax.get_transform("world"),
-            c="lightgray", s=3, label="All Sources",
+            c="lightgray", s=1.5, label="All Sources",
         )
 
     ax.scatter(
         phot_member_coords.ra.deg, phot_member_coords.dec.deg,
         transform=ax.get_transform("world"),
-        c=phot_color, s=5, label="Photometric Members",
+        c=phot_color, s=3, label="Photometric Members",
     )
 
     if with_cmap:
@@ -327,7 +336,7 @@ def plot_spatial(
             spec_member_coords.ra.deg, spec_member_coords.dec.deg,
             transform=ax.get_transform("world"),
             c=spec_member_df[Z_COL], cmap="viridis",
-            s=20, label="Spec-z Members", edgecolors="black",
+            s=12, label="Spec-z Members", edgecolors="black", linewidths=0.5,
         )
         cbar = fig.colorbar(sc, ax=ax, label="Redshift", shrink=0.72)
         if zmin is not None and zmax is not None:
@@ -341,8 +350,8 @@ def plot_spatial(
         ax.scatter(
             spec_member_coords.ra.deg, spec_member_coords.dec.deg,
             transform=ax.get_transform("world"),
-            c="blue", s=20, label="Spec-z Members",
-            marker="o", edgecolors="black",
+            c="blue", s=12, label="Spec-z Members",
+            marker="o", edgecolors="black", linewidths=0.5,
         )
 
     ax.coords[0].set_axislabel("R.A.")
@@ -420,16 +429,16 @@ def plot_cmd(
     mag_range = np.linspace(mag_all.min(), mag_all.max(), 100)
 
     # CMD figure
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=(TEXT_WIDTH_IN, 4.3))
 
     # All photometric sources
-    ax.scatter(mag_all, color_all, c="lightgray", s=5, label="All photometric sources")
+    ax.scatter(mag_all, color_all, c="lightgray", s=1.5, label="All photometric sources")
 
     # Photometric members
     if not phot_member_df.empty:
         ax.scatter(
             mag_phot, color_phot,
-            c="crimson", s=10, label="Red sequence candidates",
+            c="crimson", s=3, label="Red sequence candidates",
         )
 
     # Spectroscopic members
@@ -438,7 +447,7 @@ def plot_cmd(
             sc = ax.scatter(
                 mag_spec, color_spec,
                 c=spec_member_df[Z_COL], cmap="viridis",
-                s=25, edgecolor="k", linewidth=0.3,
+                s=9, edgecolor="k", linewidth=0.5,
                 label="Spec-z cluster members",
             )
             cbar = fig.colorbar(sc, ax=ax, label="Redshift")
@@ -450,8 +459,8 @@ def plot_cmd(
         else:
             ax.scatter(
                 mag_spec, color_spec,
-                c="blue", s=20, label="Spec-z cluster members",
-                marker="o", edgecolors="black",
+                c="blue", s=9, label="Spec-z cluster members",
+                marker="o", edgecolors="black", linewidths=0.5,
             )
 
     ax.plot(mag_range, a * mag_range + b, "k--", label="Red sequence fit")
@@ -549,7 +558,7 @@ def plot_density_contours(
     x_mesh, y_mesh, density = evaluate_kde_grid(x, y, weights, bandwidth, npix)
 
     # WCS-aware figure
-    fig = plt.figure(figsize=(8, 8))
+    fig = plt.figure(figsize=(TEXT_WIDTH_IN, 6.0))
     ax = fig.add_subplot(111, projection=wcs)
 
     if fill:

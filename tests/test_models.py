@@ -5,7 +5,7 @@ import pandas as pd
 
 from cluster_pipeline.models.bcg import BCG
 from cluster_pipeline.models.region import Region
-from cluster_pipeline.models.subcluster import Subcluster
+from cluster_pipeline.models.subcluster import Subcluster, subcluster_names
 
 
 # ------------------------------------
@@ -233,3 +233,17 @@ class TestSubcluster:
         sub.phot_members = pd.DataFrame({"RA": [201.0], "Dec": [53.0]})
         assert sub.n_spec == 2
         assert sub.n_phot == 1
+
+    @pytest.mark.parametrize("bcg_ids, labels, names", [
+        ((2, 4, 5), ("2", "4", "5"), ["1", "2", "3"]),
+        ((1, 6), ("1", "A"), ["1", "2"]),
+        ((1, 5), ("1 (NE)", "2 (SW)"), ["1 (NE)", "2 (SW)"]),
+    ])
+    def test_names_count_from_one_unless_labels_are_set(
+        self, bcg_ids: tuple[int, ...], labels: tuple[str, ...], names: list[str],
+    ) -> None:
+        subs = [
+            Subcluster(bcg_id=bcg_id, primary_bcg=BCG(bcg_id=bcg_id, ra=201.8, dec=53.8), label=label)
+            for bcg_id, label in zip(bcg_ids, labels, strict=True)
+        ]
+        assert subcluster_names(subs) == names

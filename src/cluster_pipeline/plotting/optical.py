@@ -57,12 +57,17 @@ from cluster_pipeline.radio.image import (
 )
 from cluster_pipeline.io.catalogs import load_photo_coords
 from cluster_pipeline.plotting.common import (
-    finalize_figure,
+    IMAGE_MARGINS,
+    add_legend,
     add_scalebar,
-    overlay_bcg_markers,
     evaluate_kde_grid,
+    finalize_figure,
+    overlay_bcg_markers,
+    panel_grid,
 )
 from cluster_pipeline.constants import (
+    COLUMN_WIDTH_IN,
+    DEFAULT_CONTOUR_LINEWIDTH,
     DEFAULT_PSF_ARCSEC,
     DEFAULT_CONTOUR_LEVELS,
     DEFAULT_XRAY_ARCHIVAL_CONTOUR_LEVELS,
@@ -171,7 +176,8 @@ def add_xray_contours(
         psf: float = DEFAULT_PSF_ARCSEC,
         color: str = 'tab:red',
         alpha: float = 1.0,
-        linewidth: float = 1.2,
+        linewidth: float = DEFAULT_CONTOUR_LINEWIDTH,
+        every: int = 1,
         cluster: "Cluster" | None = None,
         **kwargs
     ):
@@ -198,12 +204,15 @@ def add_xray_contours(
     alpha : float, optional
         Contour transparency (default: 1.0).
     linewidth : float, optional
-        Contour line width (default: 1.2).
+        Contour line width (default: 0.7).
+    every : int, optional
+        Draw every nth level, starting from the lowest (default: 1).
     cluster : Cluster, optional
         Cluster object containing default contour levels and PSF.
     **kwargs
         Additional keyword arguments. Recognized namespaced overrides:
             - xray_levels : tuple
+            - xray_every : int
             - xray_psf : float
             - xray_color : str
             - xray_alpha : float
@@ -238,6 +247,7 @@ def add_xray_contours(
     # Namespaced kwarg overrides (xray_* takes precedence if supplied)
     xray_kwargs = pop_prefixed_kwargs(kwargs, 'xray')
     user_levels = xray_kwargs.pop('levels', kwargs.get('levels', None))
+    every = xray_kwargs.pop('every', every)
     user_psf    = xray_kwargs.pop('psf', kwargs.get('psf', None))
     color = xray_kwargs.pop('color', color)
     alpha = xray_kwargs.pop('alpha', alpha)
@@ -288,7 +298,7 @@ def add_xray_contours(
     contour_artist = ax.contour(
         xray_smoothed,
         transform=ax.get_transform(wcs_xray),
-        levels=xray_levels,
+        levels=xray_levels[::every],
         colors=color,
         alpha=alpha,
         linewidths=linewidth,
@@ -306,7 +316,8 @@ def add_density_contours(
     skip: int = 2,
     color: str = 'tab:blue',
     alpha: float = 1.0,
-    linewidth: float = 1.2,
+    linewidth: float = DEFAULT_CONTOUR_LINEWIDTH,
+    every: int = 1,
     cluster: "Cluster" | None = None,
     weighted: bool = True,
     **kwargs,
@@ -331,7 +342,9 @@ def add_density_contours(
     alpha : float, optional
         Contour transparency (default: 1.0).
     linewidth : float, optional
-        Contour line width (default: 0.5).
+        Contour line width (default: 0.7).
+    every : int, optional
+        Draw every nth level, starting from the lowest (default: 1).
     weighted : bool, optional
         Weight each source by ``lum_weight_r`` when computing the KDE (default: True)
     **kwargs
@@ -342,6 +355,7 @@ def add_density_contours(
             - density_color     : str
             - density_alpha     : float
             - density_linewidth : float
+            - density_every     : int
             - density_weighted  : bool
             - density_*         : any ax.contour() kwarg
             - density_kwargs    : dict
@@ -365,6 +379,7 @@ def add_density_contours(
     density_kwargs = pop_prefixed_kwargs(kwargs, 'density')
     user_bandwidth = density_kwargs.pop('bandwidth', kwargs.get('bandwidth', None))
     user_levels    = density_kwargs.pop('levels', kwargs.get('levels', None))
+    every          = density_kwargs.pop('every', every)
     user_skip      = density_kwargs.pop('skip', kwargs.get('skip', None))
     color          = density_kwargs.pop('color', color)
     alpha          = density_kwargs.pop('alpha', alpha)
@@ -414,7 +429,7 @@ def add_density_contours(
     ra_mesh = ra_mesh / cosd0 + ra0
     dec_mesh = dec_mesh + dec0
     # Compute contour levels and plot
-    density_levels = np.linspace(density.min(), density.max(), int(round(contour_levels)))[int(round(contour_skip)):]
+    density_levels = np.linspace(density.min(), density.max(), int(round(contour_levels)))[int(round(contour_skip))::every]
     contour_artist = ax.contour(
         ra_mesh,
         dec_mesh,
@@ -460,20 +475,20 @@ def add_radio_contours(
     radio_fits_file : str
         Path to the radio FITS image.
     color : str, optional
-        Contour color (default: 'white').
+        Contour color (default: light green).
     n_levels : int, optional
-        Number of contour levels (default: 12).
+        Number of contour levels (default: 6).
     start_sigma : float, optional
         Lowest contour in units of sigma above the noise (default: 4.0).
     contour_step : float, optional
-        Geometric ratio between successive levels (default: sqrt 2).
+        Geometric ratio between successive levels (default: 2).
     smooth_pix : float, optional
         Gaussian smoothing kernel in pixels applied before contouring; 0
         disables smoothing (default: 0.0).
     linewidth : float, optional
-        Contour line width in points (default: 0.6).
+        Contour line width in points (default: 0.7).
     outline : bool, optional
-        Draw a contrasting halo stroke behind each contour (default: True).
+        Draw a contrasting halo stroke behind each contour (default: False).
     outline_color : str, optional
         Halo stroke color (default: 'black').
     outline_extra : float, optional
@@ -790,8 +805,8 @@ def plot_optical(
         If True, shows optical image; if False, shows blank background.
     **kwargs
         Additional options, including:
-            - X-ray: xray_levels, xray_psf, xray_color, xray_alpha, xray_linewidth
-            - Density: density_bandwidth, density_levels, density_skip, density_color, density_alpha, density_linewidth, density_weighted
+            - X-ray: xray_levels, xray_every, xray_psf, xray_color, xray_alpha, xray_linewidth
+            - Density: density_bandwidth, density_levels, density_skip, density_every, density_color, density_alpha, density_linewidth, density_weighted
             - Radio: radio_start_sigma, radio_n_levels, radio_contour_step, radio_smooth_pix, radio_color, radio_linewidth, radio_outline
             - Scalebar: scalebar_arcmin, scalebar_color, scalebar_fontsize
 
@@ -809,7 +824,8 @@ def plot_optical(
     img = np.transpose(optical_image_data, (1, 2, 0)) if optical_image_data.ndim == 3 else optical_image_data
 
     if fig is None or ax is None:
-        fig, ax = plt.subplots(figsize=(8, 8), subplot_kw={'projection': wcs_optical})
+        figsize, margins = panel_grid(COLUMN_WIDTH_IN, rows=1, columns=1, **IMAGE_MARGINS)
+        fig, ax = plt.subplots(figsize=figsize, subplot_kw={'projection': wcs_optical}, gridspec_kw=margins)
 
     # --- Show optical image or blank background ---
     if show_optical:
@@ -834,12 +850,17 @@ def plot_optical(
     if redshift is None and cluster is not None:
         redshift = cluster.redshift
     if show_scalebar:
-        add_scalebar(ax, wcs_optical, redshift, **kwargs)
+        add_scalebar(ax, wcs_optical, redshift, color='white' if show_optical else 'black', **kwargs)
+
+    # Three sets of contours crowd the image, so X-ray and density draw every other level
+    all_contours = None not in (xray_fits_file, photometric_file, radio_fits_file)
+    every = 2 if all_contours else 1
 
     # --- Overlay X-ray contours ---
     if xray_fits_file is not None:
         add_xray_contours(
             ax=ax,
+            every=every,
             xray_fits_file=xray_fits_file,
             optical_data=img,
             wcs_optical=wcs_optical,
@@ -851,6 +872,7 @@ def plot_optical(
     if photometric_file is not None:
         add_density_contours(
             ax=ax,
+            every=every,
             photometric_file=photometric_file,
             cluster=cluster,
             **kwargs
@@ -876,29 +898,22 @@ def plot_optical(
 
     custom_handles = []
     if xray_fits_file is not None:
-        custom_handles.append(Line2D([0], [0], color=kwargs.get('xray_color', 'tab:red'), lw=kwargs.get('xray_linewidth', 1.2), label='X-ray contours'))
+        custom_handles.append(Line2D([0], [0], color=kwargs.get('xray_color', 'tab:red'), lw=kwargs.get('xray_linewidth', DEFAULT_CONTOUR_LINEWIDTH), label='X-ray'))
     if photometric_file is not None:
-        custom_handles.append(Line2D([0], [0], color=kwargs.get('density_color', 'tab:blue'), lw=kwargs.get('density_linewidth', 1.2), label='Density contours'))
+        custom_handles.append(Line2D([0], [0], color=kwargs.get('density_color', 'tab:blue'), lw=kwargs.get('density_linewidth', DEFAULT_CONTOUR_LINEWIDTH), label='Galaxy Density'))
     if radio_fits_file is not None:
         radio_legend_color = kwargs.get('radio_color') or getattr(cluster, 'radio_color', None) or DEFAULT_RADIO_COLOR
         radio_legend_lw = kwargs.get('radio_linewidth') or getattr(cluster, 'radio_linewidth', None) or DEFAULT_RADIO_LINEWIDTH
-        custom_handles.append(Line2D([0], [0], color=radio_legend_color, lw=radio_legend_lw, label='Radio contours'))
+        custom_handles.append(Line2D([0], [0], color=radio_legend_color, lw=radio_legend_lw, label='Radio'))
 
-    # Get handles/labels from actual artists (i.e., BCGs)
+    # Combine: contours first, then any labeled artists
     handles, labels = ax.get_legend_handles_labels()
-
-    # Combine: contours first, then BCGs
     final_handles = custom_handles + handles
     final_labels = [h.get_label() for h in custom_handles] + labels
-    legend=ax.legend(final_handles, final_labels, loc=legend_loc, fontsize=10, frameon=True, framealpha=0.9, facecolor='white')
-    legend.set_zorder(200)
-
-
-    if not show_legend:
-        ax.legend_.remove()
+    if show_legend and final_handles:
+        add_legend(ax, final_handles, final_labels, loc=legend_loc, background=bcg_background)
 
     if show_plots or save_plots:
-        plt.tight_layout()
         finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots, filename="optical_image.pdf")
 
 

@@ -101,8 +101,8 @@ cluster-pipeline run RMJ_0219 --stages radio \
 | `--radio-file` | Radio FITS path, relative to `Radio/` | — |
 | `--radio-fov` | Radio overlay zoom FOV (arcmin) | cluster FOV |
 | `--radio-start-sigma` | Lowest contour, in units of sigma | 4.0 |
-| `--radio-n-levels` | Number of contour levels | 12 |
-| `--radio-contour-step` | Geometric step between levels | sqrt(2) |
+| `--radio-n-levels` | Number of contour levels | 6 |
+| `--radio-contour-step` | Geometric step between levels | 2 |
 
 Like X-ray, radio FITS are user-provided; the stage is skipped if none is configured. Per-cluster contour tuning, compact-source masking, and styling live in the `radio:` block of `config.yaml`.
 

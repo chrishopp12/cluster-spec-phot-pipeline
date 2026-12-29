@@ -28,6 +28,7 @@ from typing import Any
 import pandas as pd
 from astropy.coordinates import SkyCoord
 
+from cluster_pipeline.constants import DEFAULT_LABELS
 from cluster_pipeline.models.bcg import BCG
 from cluster_pipeline.models.region import Region
 
@@ -232,3 +233,25 @@ class Subcluster:
         if self.group_color is not None:
             d["group_color"] = self.group_color
         return d
+
+
+def subcluster_names(subclusters: list[Subcluster]) -> list[str]:
+    """Names of a cluster's subclusters, for figures and tables.
+
+    Parameters
+    ----------
+    subclusters : list[Subcluster]
+        The subclusters, in the order they are shown.
+
+    Returns
+    -------
+    names : list[str]
+        The labels set in config.yaml, such as ``"1 (NE)"`` or ``"2a"``. When
+        every label is only the default taken from its BCG, the subclusters are
+        numbered from 1 instead, whatever the priorities of their BCGs.
+    """
+    labels = [sub.display_label for sub in subclusters]
+    defaults = [DEFAULT_LABELS[(sub.bcg_id - 1) % len(DEFAULT_LABELS)] for sub in subclusters]
+    if labels == defaults:
+        return [str(number) for number in range(1, len(subclusters) + 1)]
+    return labels

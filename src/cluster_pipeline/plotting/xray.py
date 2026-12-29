@@ -46,7 +46,6 @@ import os
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-from matplotlib.ticker import MaxNLocator, MultipleLocator, FormatStrFormatter
 from matplotlib.collections import LineCollection
 
 from astropy.io import fits
@@ -58,9 +57,26 @@ from scipy.ndimage import gaussian_filter, gaussian_gradient_magnitude
 
 from cluster_pipeline.utils.coordinates import arcsec_to_pixel_std
 from cluster_pipeline.utils import pop_prefixed_kwargs
-from cluster_pipeline.constants import DEFAULT_XRAY_FILENAME, DEFAULT_PSF_ARCSEC, DEFAULT_CMAP_XRAY
+from cluster_pipeline.constants import (
+    COLUMN_WIDTH_IN,
+    DEFAULT_CMAP_XRAY,
+    DEFAULT_MAP_CONTOUR_LINEWIDTH,
+    DEFAULT_MARKER_SIZE_REDSHIFT,
+    DEFAULT_PSF_ARCSEC,
+    DEFAULT_XRAY_FILENAME,
+    TEXT_WIDTH_IN,
+)
 from cluster_pipeline.xray.image import fill_holes, smoothing
-from cluster_pipeline.plotting.common import finalize_figure
+from cluster_pipeline.plotting.common import (
+    COLORBAR_MARGINS,
+    IMAGE_MARGINS,
+    add_side_colorbar,
+    align_colorbar_labels,
+    axes_in_inches,
+    finalize_figure,
+    panel_grid,
+    round_ticks,
+)
 from cluster_pipeline.plotting.optical import plot_optical
 from cluster_pipeline.xray.analysis import profile_between_points
 
@@ -179,11 +195,11 @@ def plot_xray(
     # Choose axis/projection
     if ax is None:
         if wcs_xray is not None and wcs_optical is not None:
-            ax = (fig or plt.figure(figsize=(8, 8))).add_subplot(111, projection=wcs_optical)
+            ax = (fig or plt.figure(figsize=(COLUMN_WIDTH_IN, COLUMN_WIDTH_IN))).add_subplot(111, projection=wcs_optical)
         elif wcs_xray is not None:
-            ax = (fig or plt.figure(figsize=(8, 8))).add_subplot(111, projection=wcs_xray)
+            ax = (fig or plt.figure(figsize=(COLUMN_WIDTH_IN, COLUMN_WIDTH_IN))).add_subplot(111, projection=wcs_xray)
         else:
-            ax = (fig or plt.figure(figsize=(8, 8))).add_subplot(111)
+            ax = (fig or plt.figure(figsize=(COLUMN_WIDTH_IN, COLUMN_WIDTH_IN))).add_subplot(111)
     if fig is None:
         fig = ax.figure
 
@@ -323,7 +339,7 @@ def make_xray_plots(cluster, optical_image_file, show_plots=False, save_plots=Tr
 
 
     # -- Plot summary panels --
-    fig = plt.figure(figsize=(12, 12))
+    fig = plt.figure(figsize=(TEXT_WIDTH_IN, TEXT_WIDTH_IN))
     axs = np.empty((3, 3), dtype=object)
 
     axs[0, 0] = fig.add_subplot(3, 3, 1, projection=wcs_xray)
@@ -360,7 +376,7 @@ def make_xray_plots(cluster, optical_image_file, show_plots=False, save_plots=Tr
     # -- 1x3 Panels --
 
     # Full images
-    fig = plt.figure(figsize=(18, 6))
+    fig = plt.figure(figsize=(TEXT_WIDTH_IN, 2.5))
     axs = np.empty((1, 3), dtype=object)
 
     axs[0, 0] = fig.add_subplot(1, 3, 1, projection=wcs_xray)
@@ -376,7 +392,7 @@ def make_xray_plots(cluster, optical_image_file, show_plots=False, save_plots=Tr
 
 
     # Scaled images
-    fig = plt.figure(figsize=(18, 6))
+    fig = plt.figure(figsize=(TEXT_WIDTH_IN, 2.5))
     axs = np.empty((1, 3), dtype=object)
 
     axs[0, 0] = fig.add_subplot(1, 3, 1, projection=wcs_optical)
@@ -392,7 +408,7 @@ def make_xray_plots(cluster, optical_image_file, show_plots=False, save_plots=Tr
 
 
     # Reprojected images
-    fig = plt.figure(figsize=(18, 6))
+    fig = plt.figure(figsize=(TEXT_WIDTH_IN, 2.5))
     axs = np.empty((1, 3), dtype=object)
 
     axs[0, 0] = fig.add_subplot(1, 3, 1, projection=wcs_optical)
@@ -466,6 +482,11 @@ def plot_redshift_overlay(
     if z_high is None or np.isnan(z_high):
         z_high = cluster.z_max
 
+    if ax is None:
+        wcs_optical = WCS(fits.getheader(optical_image_file), naxis=2)
+        figsize, margins = panel_grid(COLUMN_WIDTH_IN, rows=1, columns=1, **COLORBAR_MARGINS)
+        fig, ax = plt.subplots(figsize=figsize, subplot_kw={'projection': wcs_optical}, gridspec_kw=margins)
+
     if show_legend:
 
         fig, ax = plot_optical(
@@ -514,7 +535,8 @@ def plot_redshift_overlay(
     sc_kwargs = dict(
                 c=z[mask_members],
                 cmap=scatter_kwargs.pop('cmap', 'viridis'),
-                s=scatter_kwargs.get('size', 20),
+                s=scatter_kwargs.get('size', DEFAULT_MARKER_SIZE_REDSHIFT),
+                linewidths=0,
                 alpha=scatter_kwargs.get('alpha', 0.9),
                 zorder=scatter_kwargs.get('zorder', 22),
                 transform=ax.get_transform('icrs'),
@@ -525,14 +547,9 @@ def plot_redshift_overlay(
 
     # -- Colorbar --
     if colorbar:
-        cbar = fig.colorbar(sc, ax=ax, pad=0.01, shrink=0.76)
-        cbar.set_label("Redshift (z)")
-        cbar.locator = MaxNLocator(nbins=5)
-        cbar.formatter = FormatStrFormatter('%.3f')
-        cbar.update_ticks()
+        add_side_colorbar(fig, sc, ax, "Redshift ($z$)", ticks=round_ticks(), tick_format='%.3f')
 
     if save_plots or show_plots:
-        plt.tight_layout()
         finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots, filename="redshift_overlay.pdf")
 
     if show_legend:
@@ -651,9 +668,42 @@ def make_plots(
         show_plots=show_plots,
         save_plots=save_plots,
         save_path=redshift_image_file,
-        density_linewidth=0.5,
-        xray_linewidth=0.5
+        density_linewidth=DEFAULT_MAP_CONTOUR_LINEWIDTH,
+        xray_linewidth=DEFAULT_MAP_CONTOUR_LINEWIDTH
     )
+
+
+def _surface_brightness_unit(header: fits.Header, wcs: WCS) -> tuple[str, float]:
+    """Find the unit of an X-ray image, as an amount per square degree.
+
+    Parameters
+    ----------
+    header : fits.Header
+        Header of the X-ray image. An image whose BUNIT is not per pixel is
+        taken to hold counts per second per square degree.
+    wcs : WCS
+        WCS of the X-ray image.
+
+    Returns
+    -------
+    unit : str
+        The unit for a label, without its "per square degree".
+    factor : float
+        Number that turns the image's values into that unit per square degree.
+    """
+    file_unit = u.Unit(header.get("BUNIT", ""), parse_strict="silent")
+    if u.pixel not in file_unit.bases:
+        return "cts s$^{-1}$", 1.0
+    unit = (file_unit * u.pixel).to_string("latex_inline")
+    return unit, 1 / wcs.proj_plane_pixel_area().to_value(u.deg**2)
+
+
+def _split_power_of_ten(image: np.ndarray) -> tuple[np.ndarray, str]:
+    """Divide very large or small values by a power of ten, and write it for a label."""
+    exponent = int(np.floor(np.log10(np.nanmax(np.abs(image)))))
+    if -3 <= exponent <= 3:
+        return image, ""
+    return image / 10.0**exponent, f"10$^{{{exponent}}}$ "
 
 
 def gaussian_grad_magnitude(
@@ -693,7 +743,11 @@ def gaussian_grad_magnitude(
         optical_data = np.transpose(optical_image_data, (1, 2, 0)) if optical_image_data.ndim == 3 else optical_image_data
 
     xray_data = fits.getdata(xray_file)
-    wcs_xray = WCS(fits.getheader(xray_file), naxis=2)
+    header_xray = fits.getheader(xray_file)
+    wcs_xray = WCS(header_xray, naxis=2)
+    unit, factor = _surface_brightness_unit(header_xray, wcs_xray)
+    if factor != 1:
+        xray_data = xray_data * factor
 
     pixscale_xray = wcs_xray.proj_plane_pixel_scales()[0] * 3600  # arcsec/pixel
     pixscale_optical = wcs_optical.proj_plane_pixel_scales()[0]   # arcsec/pixel
@@ -716,6 +770,11 @@ def gaussian_grad_magnitude(
     broad = gaussian_filter(xray_reprojected, sigma=5 * kernel_std_optical)
     unsharp = fine - broad
 
+    # A power of ten goes into the label, with the unit
+    brightness, brightness_power = _split_power_of_ten(xray_data if with_raw else xray_smoothed)
+    gradient_magnitude, gradient_power = _split_power_of_ten(gradient_magnitude)
+    unsharp, unsharp_power = _split_power_of_ten(unsharp)
+
     # --- Full-width horizontal cut at fixed Dec ---
     ny_opt, nx_opt = optical_data.shape[:2]
     dec_cut_deg = wcs_optical.pixel_to_world(nx_opt/2, ny_opt/2).dec.deg -0.4/60
@@ -736,7 +795,7 @@ def gaussian_grad_magnitude(
     if with_raw:
         # Profile over optical span, sampled from native X-ray image + WCS
         s_h, sb_h, xh, yh = profile_between_points(
-            image2d=xray_data,                # native X-ray image
+            image2d=brightness,               # native X-ray image
             wcs=wcs_xray,                     # native X-ray WCS
             p1=p_left_world, p2=p_right_world,
             n_samples=nx_opt,                 # match optical width
@@ -746,50 +805,54 @@ def gaussian_grad_magnitude(
     else:
         # Profile along the full width at that Dec
         s_h, sb_h, xh, yh = profile_between_points(
-            image2d=xray_smoothed, wcs=wcs_optical,
+            image2d=brightness, wcs=wcs_optical,
             p1=p_left_world, p2=p_right_world,
             n_samples=nx_opt, width_pix=1, aggregate="mean",
         )
 
 
 
-    fig = plt.figure(figsize=(7, 12))
-    gs = fig.add_gridspec(4, 1, height_ratios=[0.25, 1, 1, 1], hspace=0.04)
+    # --- Layout: three image panels under a strip with the profile ---
+    left, bottom, gap, strip = IMAGE_MARGINS["left"], IMAGE_MARGINS["bottom"], 0.10, 0.45
+    panel = COLUMN_WIDTH_IN - left - 0.97   # room for color bars with two-line labels
+    fig = plt.figure(figsize=(COLUMN_WIDTH_IN, bottom + 3 * panel + 2 * gap + strip + IMAGE_MARGINS["top"]))
+    ax1 = axes_in_inches(fig, left, bottom + 2 * (panel + gap), panel, panel, projection=wcs_optical)
+    ax2 = axes_in_inches(fig, left, bottom + panel + gap, panel, panel, projection=wcs_optical, sharey=ax1)
+    ax3 = axes_in_inches(fig, left, bottom, panel, panel, projection=wcs_optical, sharey=ax1)
+    axp = axes_in_inches(fig, left, bottom + 3 * panel + 2 * gap, panel, strip)
+    for ax in (ax1, ax2, ax3):
+        ax.coords[0].set_ticks(number=3)   # more R.A. labels would touch in a panel this narrow
 
     if with_raw:
         # Panel 1: Smoothed X-ray
-        ax1 = fig.add_subplot(gs[1], projection=wcs_optical)
         ax1.imshow(optical_data, origin='lower', alpha=0.3)
         ax1.set_xlim(ax1.get_xlim())
         ax1.set_ylim(ax1.get_ylim())
-        im1 = ax1.imshow(xray_data, cmap='magma', origin='lower',
+        im1 = ax1.imshow(brightness, cmap='magma', origin='lower',
                 transform=ax1.get_transform(wcs_xray),
-                vmin=np.percentile(xray_data, 5),
-                vmax=np.percentile(xray_data, 99.95))
+                vmin=np.percentile(brightness, 5),
+                vmax=np.percentile(brightness, 99.95))
         ax1.plot(xh, yh, color="white", linestyle='--', lw=0.7, alpha=0.5, transform=ax1.get_transform(wcs_xray))
 
     else:
         # Panel 1: Smoothed X-ray
-        ax1 = fig.add_subplot(gs[1], projection=wcs_optical)
         ax1.imshow(optical_data, origin='lower', alpha=0.3)
         ax1.set_xlim(ax1.get_xlim())
         ax1.set_ylim(ax1.get_ylim())
-        im1 = ax1.imshow(xray_smoothed, cmap='magma', origin='lower',
-                vmin=np.percentile(xray_smoothed, 5),
-                vmax=np.percentile(xray_smoothed, 99.95))
+        im1 = ax1.imshow(brightness, cmap='magma', origin='lower',
+                vmin=np.percentile(brightness, 5),
+                vmax=np.percentile(brightness, 99.95))
         ax1.plot(xh, yh, color="white", linestyle='--', lw=0.7, alpha=0.5, transform=ax1.get_transform(wcs_optical))
 
     ax1.set_ylabel('Decl.')
     ax1.tick_params(axis='x', top=False, labelbottom=False)
 
-
-    axp = fig.add_subplot(gs[0])
     pts = np.column_stack([s_h, sb_h])                     # (N, 2)
     segs = np.stack([pts[:-1], pts[1:]], axis=1)
 
     lc = LineCollection(segs, cmap=im1.get_cmap(), norm=im1.norm)
     lc.set_array(0.5*(sb_h[:-1] + sb_h[1:]))
-    lc.set_linewidth(1.6)
+    lc.set_linewidth(1.0)
     axp.add_collection(lc)
     bg = "#0e0e0e8b"
     axp.set_facecolor(bg)
@@ -804,58 +867,24 @@ def gaussian_grad_magnitude(
 
 
     # Panel 2: Gradient magnitude
-    ax2 = fig.add_subplot(gs[2], projection=wcs_optical, sharey=ax1)
     im2 = ax2.imshow(gradient_magnitude, origin='lower', cmap='viridis')
     ax2.set_ylabel('Decl.')
     ax2.tick_params(axis='x', labelbottom=False)
 
     # Panel 3: Unsharp masking
-    ax3 = fig.add_subplot(gs[3], projection=wcs_optical, sharey=ax1)
     im3 = ax3.imshow(unsharp, origin='lower', cmap='RdBu_r',
         vmin=-np.percentile(np.abs(unsharp), 99),
         vmax=+np.percentile(np.abs(unsharp), 99))
     ax3.set_xlabel('R.A.')
     ax3.set_ylabel('Decl.')
 
-    fig.subplots_adjust(top=0.96, bottom=0.05, left=0.01, right=0.92)
-    plt.draw()
-
-    pos1 = ax1.get_position()  # final box of the top WCS axis (after aspect)
-
-    # Match widths (keep each axis's current vertical placement/height)
-    for a in (ax2, ax3):
-        p = a.get_position()
-        a.set_position([pos1.x0, p.y0, pos1.width, p.height])
-    p = axp.get_position()
-    axp.set_position([pos1.x0, pos1.y1, pos1.width, p.height])
-
-
-    # --- Colorbars ---
-    plt.draw()  # positions must be final before we read them
-
-    # 1) Combined SB + profile colorbar (to the right of ax1, spanning ax1+axp)
-    pos1 = ax1.get_position()
-    posp = axp.get_position()
-    y0 = pos1.y0
-    h  = (posp.y0 + posp.height) - pos1.y0
-    cax_sb = fig.add_axes([pos1.x1 + 0.02, y0, 0.02, h])
-
-    cbar_sb = fig.colorbar(im1, cax=cax_sb)
-    cbar_sb.set_label("Surface Brightness\n [cts s$^{-1}$ deg$^{-2}$]", labelpad=8)
-    cbar_sb.ax.yaxis.set_label_coords(7.8, 0.5)
-
-    # 2) Individual colorbars for the two lower panels
-    for im, ax, label in zip(
-        [im2, im3],
-        [ax2, ax3],
-        ["Gradient Magnitude\n [cts s$^{-1}$ deg$^{-3}$]",
-        "Unsharp Brightness\n [cts s$^{-1}$ deg$^{-2}$]"]
-    ):
-        pos = ax.get_position()
-        cax = fig.add_axes([pos.x1 + 0.02, pos.y0, 0.02, pos.height])
-        cbar = fig.colorbar(im, cax=cax)
-        cbar.set_label(label, labelpad=8)
-        cbar.ax.yaxis.set_label_coords(7.8, 0.5)
+    # --- Colorbars: the first one also covers the profile, and their labels line up ---
+    cbars = [
+        add_side_colorbar(fig, im1, ax1, f"Surface Brightness\n[{brightness_power}{unit} deg$^{{-2}}$]", top_ax=axp),
+        add_side_colorbar(fig, im2, ax2, f"Gradient Magnitude\n[{gradient_power}{unit} deg$^{{-3}}$]"),
+        add_side_colorbar(fig, im3, ax3, f"Unsharp Brightness\n[{unsharp_power}{unit} deg$^{{-2}}$]"),
+    ]
+    align_colorbar_labels(fig, cbars)
 
     # --- Save/show ---
     finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots, filename="gauss.pdf")
