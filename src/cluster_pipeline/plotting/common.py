@@ -411,113 +411,91 @@ def _halo(color: str) -> list[path_effects.AbstractPathEffect]:
     return [path_effects.withStroke(linewidth=1.5, foreground=color)]
 
 
+def _scalebar_length(arcmin_per_inch: float) -> float:
+    """One arcminute, or longer in a field so wide that it would be too short to see."""
+    for length in SCALEBAR_LENGTHS_ARCMIN:
+        if length >= SCALEBAR_MIN_IN * arcmin_per_inch:
+            return length
+    return SCALEBAR_LENGTHS_ARCMIN[-1]
+
+
 def add_scalebar(
-        ax: plt.Axes,
-        wcs,
-        redshift: float,
-        scalebar_arcmin: float = 1.0,
-        color: str = 'white',
-        fontsize: float = 12,
-        **kwargs
-    ) -> None:
-    """
-    Adds a scale bar to a WCS axis, labeling both physical (kpc) and angular (arcmin) units.
+    ax: plt.Axes,
+    wcs: WCS,
+    redshift: float,
+    scalebar_arcmin: float | None = None,
+    color: str = "white",
+    fontsize: float = SMALL_SIZE_PT,
+    **kwargs,
+) -> None:
+    """Draw a scale bar at the lower left, with kpc above it and arcmin below.
 
     Parameters
     ----------
     ax : matplotlib.axes.Axes
-        Axis to add scale bar to.
+        Axis to add the scale bar to.
     wcs : astropy.wcs.WCS
-        WCS for coordinate transforms.
+        WCS of the image shown on the axis.
     redshift : float
-        Redshift for scale calculation.
-    scalebar_arcmin : float, optional
-        Length of scale bar in arcminutes (default: 1.0).
-    color : str, optional
-        Scale bar and text color (default: 'white').
-    fontsize : float, optional
-        Font size for scale bar labels (default: 12).
+        Redshift for the physical scale.
+    scalebar_arcmin : float or None
+        Length in arcmin. None picks one from the scale on the page. [default: None]
+    color : str
+        Color of the bar and its labels. [default: 'white']
+    fontsize : float
+        Label size, in points. [default: 7]
     **kwargs
-        Additional keyword arguments; recognized:
-          Scalebar kwargs:
-            - scalebar_arcmin : float
-            - scalebar_color : str
-            - scalebar_fontsize : float
-            - scalebar_* : any ax.text() kwarg
-            - scalebar_kwargs : dict
-          Plot kwargs:
-            - scalebar_plot_color : str
-            - scalebar_plot_lw : float
-            - scalebar_plot_* : any ax.plot() kwarg
-            - scalebar_plot_kwargs : dict
-
-        These take precedence over the direct arguments if supplied.
-
-    Returns
-    -------
-    None
-
+        Namespaced overrides, which take precedence over the arguments above:
+          - scalebar_arcmin, scalebar_color, scalebar_fontsize
+          - scalebar_* : any ax.text() kwarg
+          - scalebar_plot_color, scalebar_plot_lw
+          - scalebar_plot_* : any ax.plot() kwarg
+          - scalebar_kwargs, scalebar_plot_kwargs : dict
     """
-
     # Namespaced kwarg overrides (scalebar_* takes precedence if supplied)
-    scalebar_kwargs = pop_prefixed_kwargs(kwargs, 'scalebar')
-    scalebar_arcmin = scalebar_kwargs.get('arcmin', scalebar_arcmin)
-    color = scalebar_kwargs.get('color', color)
-    fontsize = scalebar_kwargs.get('fontsize', fontsize)
+    text_kwargs = pop_prefixed_kwargs(kwargs, "scalebar")
+    plot_kwargs = text_kwargs.pop("plot_kwargs", {}).copy()
+    plot_kwargs.update(pop_prefixed_kwargs(text_kwargs, "plot"))
+    scalebar_arcmin = text_kwargs.pop("arcmin", scalebar_arcmin)
+    color = text_kwargs.pop("color", color)
+    fontsize = text_kwargs.pop("fontsize", fontsize)
+    plot_color = plot_kwargs.pop("color", color)
+    plot_lw = plot_kwargs.pop("lw", 1.5)
 
-    # Accept extra plot kwargs for the bar itself (e.g., lw, linestyle)
-    plot_kwargs = scalebar_kwargs.get('plot_kwargs', {}).copy()
-    plot_kwargs.update(pop_prefixed_kwargs(scalebar_kwargs, 'plot'))
-    plot_color = plot_kwargs.pop('color', color)
-    plot_lw = plot_kwargs.pop('lw', 3)
+    # Bar length on the image and on the sky
+    x_min, x_max = ax.get_xlim()
+    y_min, y_max = ax.get_ylim()
+    arcmin_per_pixel = proj_plane_pixel_scales(wcs)[0] * 60
+    if scalebar_arcmin is None:
+        panel_width_in = ax.get_position().width * ax.figure.get_figwidth()
+        scalebar_arcmin = _scalebar_length((x_max - x_min) * arcmin_per_pixel / panel_width_in)
+    length_pixels = scalebar_arcmin / arcmin_per_pixel
+    length_kpc = redshift_to_proper_distance(redshift) * scalebar_arcmin * u.arcmin.to(u.rad)
 
-    # Convert scalebar length to degrees, radians, and kpc
-    scalebar_deg = scalebar_arcmin / 60.0
-    scalebar_radian = scalebar_arcmin * u.arcmin.to(u.rad)
-    DA_kpc = redshift_to_proper_distance(redshift)
-    scalebar_kpc = DA_kpc * scalebar_radian
-
-    # Choose bar location
-    start_pixel_x, start_pixel_y = 40, 40
-    start_world = wcs.pixel_to_world(start_pixel_x, start_pixel_y)
-
-    # Draw scale bar
+    # Bar and label
+    x_start = x_min + 0.05 * (x_max - x_min)
+    y_start = y_min + 0.075 * (y_max - y_min)
     ax.plot(
-        [start_world.ra.deg, start_world.ra.deg - scalebar_deg / np.cos(start_world.dec.radian)],
-        [start_world.dec.deg, start_world.dec.deg],
+        [x_start, x_start + length_pixels],
+        [y_start, y_start],
         color=plot_color,
         lw=plot_lw,
-        transform=ax.get_transform('icrs'),
+        solid_capstyle="butt",
         zorder=100,
         **plot_kwargs,
     )
-
-    # Add physical label
-    ax.text(
-        start_world.ra.deg - scalebar_deg/2 / np.cos(start_world.dec.radian),
-        start_world.dec.deg + scalebar_deg/20,
-        f"{int(np.round(scalebar_kpc, -1))} kpc",
+    label_style = dict(
+        textcoords="offset points",
+        ha="center",
         color=color,
-        ha='center',
-        va='bottom',
-        transform=ax.get_transform('icrs'),
         fontsize=fontsize,
+        path_effects=_halo("white" if color == "black" else "black"),
         zorder=100,
-        **scalebar_kwargs,
+        **text_kwargs,
     )
-    # Add angular label
-    ax.text(
-        start_world.ra.deg - scalebar_deg/2 / np.cos(start_world.dec.radian),
-        start_world.dec.deg - scalebar_deg/20,
-        f"{scalebar_arcmin:.0f}'",
-        color=color,
-        ha='center',
-        va='top',
-        transform=ax.get_transform('icrs'),
-        fontsize=fontsize,
-        zorder=100,
-        **scalebar_kwargs,
-    )
+    middle = (x_start + length_pixels / 2, y_start)
+    ax.annotate(f"{round(length_kpc, -1):.0f} kpc", middle, xytext=(0, 2.5), va="bottom", **label_style)
+    ax.annotate(f"{scalebar_arcmin:g}\u2032", middle, xytext=(0, -2.5), va="top", **label_style)
 
 
 def add_legend(
