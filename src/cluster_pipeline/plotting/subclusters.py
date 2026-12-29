@@ -50,27 +50,52 @@ Notes:
 from __future__ import annotations
 
 import os
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib as mpl
-import matplotlib.axes as maxes
 from matplotlib.patches import ConnectionPatch
-from matplotlib.ticker import FuncFormatter, MaxNLocator, MultipleLocator, FormatStrFormatter
-from matplotlib.gridspec import GridSpec
+from matplotlib.ticker import FuncFormatter, MaxNLocator, FormatStrFormatter
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
-from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 from astropy.io import fits
 from astropy.wcs import WCS
 import scipy.stats
 from itertools import cycle
 
-from cluster_pipeline.plotting.common import finalize_figure
+from cluster_pipeline.constants import (
+    COLUMN_WIDTH_IN,
+    DEFAULT_MAP_CONTOUR_LINEWIDTH,
+    DEFAULT_MARKER_SIZE_MEMBER,
+    HISTOGRAM_HEIGHT_IN,
+    LABEL_SIZE_PT,
+    NAME_STRIP_IN,
+    REDSHIFT_MARGIN_IN,
+    SMALL_SIZE_PT,
+    TEXT_WIDTH_IN,
+    TICK_SIZE_PT,
+)
+from cluster_pipeline.plotting.common import (
+    COLORBAR_MARGINS,
+    IMAGE_MARGINS,
+    add_legend,
+    add_side_colorbar,
+    axes_in_inches,
+    finalize_figure,
+    label_stack,
+    panel_grid,
+    round_ticks,
+)
 from cluster_pipeline.plotting.optical import plot_optical
 from cluster_pipeline.plotting.arcs import plot_bcg_region_arcs
 from cluster_pipeline.utils import pop_prefixed_kwargs
+
+if TYPE_CHECKING:
+    from matplotlib.container import BarContainer
+
+    from cluster_pipeline.models.bcg import BCG
 
 
 def _get_optical(cluster):
@@ -88,6 +113,122 @@ def _xray_or_none(cluster):
     """
     from cluster_pipeline.xray.archives import resolve_xray_file
     return resolve_xray_file(cluster, fetch=False, verbose=False)
+
+
+def _bar_color(color: str) -> str:
+    """Histogram color for a subcluster; white would vanish on the page."""
+    return 'gainsboro' if color == 'white' else color
+
+
+def _mark_mean(ax: plt.Axes, z_mean: float) -> None:
+    """Mark a mean redshift with a solid line."""
+    ax.axvline(z_mean, color='black', linestyle='-', lw=1.0)
+
+
+def _mark_bcg(ax: plt.Axes, bcg: BCG | None) -> None:
+    """Mark the redshift of a BCG with a dashed line, if it is known."""
+    if bcg is not None and bcg.z is not None and np.isfinite(bcg.z):
+        ax.axvline(bcg.z, color='black', linestyle='--', lw=1.0)
+
+
+def _add_histogram_stack(
+    fig: plt.Figure,
+    left: float,
+    top: float,
+    width: float,
+    *,
+    y_max_list: list[int],
+    inches_per_count: float,
+) -> list[plt.Axes]:
+    """
+    Add touching panels for histograms, from the top down, all on one counts scale.
+
+    Each panel has a strip above its tallest bar where its name fits.
+
+    Parameters
+    ----------
+    fig : matplotlib.figure.Figure
+        The figure.
+    left, top, width : float
+        Left edge, top edge and width of the stack, in inches.
+    y_max_list : list of int
+        Counts in the tallest bar of each histogram.
+    inches_per_count : float
+        Height of one galaxy.
+
+    Returns
+    -------
+    axes : list of matplotlib.axes.Axes
+        The panels, with their y-limits set.
+    """
+    axes = []
+    for y_max in y_max_list:
+        bar_height = inches_per_count * y_max
+        panel_height = bar_height + NAME_STRIP_IN
+        top -= panel_height
+        ax = axes_in_inches(fig, left, top, width, panel_height)
+        ax.set_ylim(0, y_max * panel_height / bar_height)
+        axes.append(ax)
+    return axes
+
+
+def _set_redshift_ticks(ax: plt.Axes, *, nbins: int = 5) -> None:
+    """Put ticks at round redshifts, with three decimals."""
+    ax.xaxis.set_major_locator(round_ticks(nbins))
+    ax.xaxis.set_major_formatter(FormatStrFormatter('%.3f'))
+
+
+def _add_member_inset(
+    ax: plt.Axes,
+    z_members: np.ndarray,
+    z_range: tuple[float, float],
+    *,
+    width: float,
+    height: float,
+) -> BarContainer:
+    """
+    Zoom in on the cluster members, at the upper right of a histogram of all redshifts.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        The histogram of all redshifts.
+    z_members : np.ndarray
+        Redshifts of the cluster members.
+    z_range : tuple of float
+        Redshift range of the members, marked on the main axis.
+    width, height : float
+        Size of the inset, in inches.
+
+    Returns
+    -------
+    bars : matplotlib.container.BarContainer
+        The bars of the inset histogram.
+    """
+    axins = inset_axes(ax, width=width, height=height, loc='upper right', borderpad=1.5)
+    _, _, bars = axins.hist(z_members, bins=12, color='tab:blue', edgecolor='black')
+    axins.set_title("Cluster Members", fontsize=SMALL_SIZE_PT, pad=3)
+    axins.tick_params(labelsize=SMALL_SIZE_PT)
+    _set_redshift_ticks(axins, nbins=3)
+    axins.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
+
+    # Lines from the members' range on the main axis to the corners of the inset
+    ax.figure.canvas.draw()   # positions must be final before the lines are placed
+    for z_edge, corner in zip(z_range, axins.get_xlim()):
+        ax.add_artist(ConnectionPatch(
+            xyA=(z_edge, 0), coordsA=ax.transData,
+            xyB=(corner, 0), coordsB=axins.transData,
+            color='black', linewidth=0.5, zorder=3))
+    for tick_label in axins.get_xticklabels() + axins.get_yticklabels():
+        tick_label.set_bbox(dict(facecolor='white', edgecolor='none', pad=0.6))
+    return bars
+
+
+def _name_panel(ax: plt.Axes, name: str) -> None:
+    """Write a panel's name inside its top left corner."""
+    ax.annotate(name, xy=(0, 1), xycoords='axes fraction', xytext=(4, -4),
+                textcoords='offset points', ha='left', va='top', fontsize=TICK_SIZE_PT,
+                bbox=dict(facecolor='white', edgecolor='none', pad=0.6))
 
 
 # -- Figures and Plots --
@@ -170,8 +311,9 @@ def plot_subcluster_members_and_regions(
 
     # Set up fig/ax
     if ax is None:
-        fig = plt.figure(figsize=(7, 7)) if fig is None else fig
-        ax = fig.add_subplot(111, projection=wcs_optical)
+        figsize, margins = panel_grid(COLUMN_WIDTH_IN, rows=1, columns=1, **IMAGE_MARGINS)
+        fig = plt.figure(figsize=figsize) if fig is None else fig
+        ax = fig.add_subplot(fig.add_gridspec(1, 1, **margins)[0], projection=wcs_optical)
 
     fig, ax = plot_optical(
         optical_image_file,
@@ -190,8 +332,8 @@ def plot_subcluster_members_and_regions(
     labels = []
     for i, spec in enumerate(spec_groups):
         color = colors[i] if colors[i] is not None else f"C{i}"
-        sc1 = ax.scatter(spec['RA'], spec['Dec'], s=12,
-                         edgecolors=color, facecolors=color, linewidths=1.2, zorder=11,
+        sc1 = ax.scatter(spec['RA'], spec['Dec'], s=DEFAULT_MARKER_SIZE_MEMBER,
+                         facecolors=color, linewidths=0, zorder=11,
                          transform=ax.get_transform('icrs'))
         scatter_handles.append(sc1)
         # Use the subcluster's display_label so panel-specific labels
@@ -200,8 +342,8 @@ def plot_subcluster_members_and_regions(
         labels.append(f"Subcluster {sub_label}")
         if phot_groups is not None:
             phot = phot_groups[i]
-            ax.scatter(phot['RA'], phot['Dec'], s=12,
-                        edgecolors=color, facecolors=color, linewidths=1.2, zorder=11,
+            ax.scatter(phot['RA'], phot['Dec'], s=DEFAULT_MARKER_SIZE_MEMBER,
+                        facecolors=color, linewidths=0, zorder=11,
                         transform=ax.get_transform('icrs'))
 
     # Subcluster region arcs
@@ -218,10 +360,8 @@ def plot_subcluster_members_and_regions(
     )
 
     if show_legend:
-        legend = ax.legend(handles=scatter_handles, labels=labels, loc=legend_loc, fontsize=12, frameon=True)
-        legend.set_zorder(20)
+        add_legend(ax, scatter_handles, labels, loc=legend_loc, background="dark", markerscale=2)
 
-    plt.tight_layout()
     finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots, filename="subcluster_regions.pdf")
 
     return fig, ax
@@ -303,13 +443,15 @@ def plot_redshift_and_subclusters_figure(
     # -- Setup figure and axes --
     if ax1 is None and ax2 is None:
         if layout == 'horizontal':
-            fig = plt.figure(figsize=(16, 8))
-            gs = fig.add_gridspec(1, 2, width_ratios=[1, 1], wspace=0.01)
+            figsize, margins = panel_grid(TEXT_WIDTH_IN, rows=1, columns=2, **COLORBAR_MARGINS)
+            fig = plt.figure(figsize=figsize)
+            gs = fig.add_gridspec(1, 2, **margins)
             ax2 = fig.add_subplot(gs[0], projection=wcs_optical)  # left: subclusters
             ax1 = fig.add_subplot(gs[1], projection=wcs_optical, sharey=ax2)  # right: redshift overlay
         else:
-            fig = plt.figure(figsize=(8, 12))
-            gs = fig.add_gridspec(2, 1, height_ratios=[1, 1], hspace=0.08)
+            figsize, margins = panel_grid(COLUMN_WIDTH_IN, rows=2, columns=1, **COLORBAR_MARGINS)
+            fig = plt.figure(figsize=figsize)
+            gs = fig.add_gridspec(2, 1, **margins)
             ax1 = fig.add_subplot(gs[0], projection=wcs_optical)  # top: redshift overlay
             ax2 = fig.add_subplot(gs[1], projection=wcs_optical, sharex=ax1)
         colorbar = True
@@ -329,8 +471,8 @@ def plot_redshift_and_subclusters_figure(
                                         save_plots=False,
                                         save_path=None,
                                         colorbar=False,
-                                        density_linewidth = 0.5,
-                                        xray_linewidth = 0.5,
+                                        density_linewidth = DEFAULT_MAP_CONTOUR_LINEWIDTH,
+                                        xray_linewidth = DEFAULT_MAP_CONTOUR_LINEWIDTH,
                                         legend_loc=legend_loc_top,
                                         **kwargs
 )
@@ -343,18 +485,7 @@ def plot_redshift_and_subclusters_figure(
 
     # -- Colorbar placement --
     if colorbar:
-        pos = ax1.get_position()
-        if layout == 'horizontal':
-            # Colorbar to right of ax1 (right panel)
-            cbar_ax = fig.add_axes([pos.x1, pos.y0 + 0.02, 0.025, pos.height + 0.02])
-        else:
-            # Colorbar to right of ax1 (top panel)
-            cbar_ax = fig.add_axes([pos.x1 + 0.05, pos.y0 + 0.022, 0.04, pos.height + 0.058])
-        cbar = fig.colorbar(sc, cax=cbar_ax)
-        cbar.set_label("Redshift (z)")
-        cbar.locator = MaxNLocator(nbins=5)
-        cbar.formatter = FormatStrFormatter('%.3f')
-        cbar.update_ticks()
+        add_side_colorbar(fig, sc, ax1, "Redshift ($z$)", ticks=round_ticks(), tick_format='%.3f')
 
 
     # ----- Bottom Panel: Subcluster members and regions -----
@@ -376,12 +507,6 @@ def plot_redshift_and_subclusters_figure(
     )
 
 
-    if layout == 'horizontal':
-        fig.subplots_adjust(wspace=0.04, left=0.09, right=0.88, top=0.96, bottom=0.09)
-    else:
-        fig.subplots_adjust(hspace=0.08, top=0.96, bottom=0.07, left=0.08, right=0.95)
-
-
     suffix = "_hor" if layout == "horizontal" else "_vert"
     finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots, filename=f"subcluster_z_scatter{suffix}.pdf")
 
@@ -392,15 +517,15 @@ def plot_stacked_redshift_histograms(
     subclusters,
     spec_groups,
     bins=24,
-    combined_color='darkorange',
+    combined_color='tab:blue',
     show_plots=True,
     save_plots=False,
     save_path=None
 ):
     """
-    Plot vertically stacked redshift histograms for each subcluster, with velocity dispersion annotations
-    and a combined redshift histogram for all subclusters, plus a zoomed-in histogram of all redshifts
-    in a broader range. All histograms share consistent axes for direct comparison.
+    Plot vertically stacked redshift histograms for each subcluster, with a combined redshift
+    histogram for all subclusters, plus a histogram of all redshifts in a broader range.
+    A solid line marks each subcluster's mean redshift and a dashed line its BCG.
 
     Also outputs a LaTeX table of velocity dispersions for each subcluster and a stacked velocity histogram.
 
@@ -415,7 +540,7 @@ def plot_stacked_redshift_histograms(
     bins : int, optional
         Number of bins for histograms [default: 24].
     combined_color : str, optional
-        Color for combined histogram [default: 'darkorange'].
+        Color for combined histogram [default: 'tab:blue'].
     show_plots : bool, optional
         If True, display the figure [default: True].
     save_plots : bool, optional
@@ -461,7 +586,6 @@ def plot_stacked_redshift_histograms(
     z_inset_mask = (z > cluster_low) & (z < cluster_high)
     z_inset = z[z_inset_mask]
     # Format figure
-    n_subclusters = len(z_data)
     all_z = np.concatenate(z_data)
     zmin, zmax = all_z.min(), all_z.max()
 
@@ -473,156 +597,56 @@ def plot_stacked_redshift_histograms(
         counts, _ = np.histogram(z_vals, bins=hist_bins)
         y_max_list.append(counts.max())
 
-    y_max_list = [2 if x == 1 else x for x in y_max_list] # Prevent 1-member panels from collapsing
-
-    # Reverse the order to plot Subcluster 1 on top
-    z_data = z_data[::-1]
-    vel_data = vel_data[::-1]
-    y_max_list = y_max_list[::-1]
-    colors = colors[::-1]
-    subclusters = subclusters[::-1]
+    y_max_list = [max(y_max, 2) for y_max in y_max_list]  # Keep panels with 0 or 1 members from collapsing
 
     # For the combined plot
     combined_counts, _ = np.histogram(all_z, bins=hist_bins)
     y_max_combined = combined_counts.max()
 
-    ratio = y_max_list / y_max_combined
-    ratio = ratio.tolist()
-    height_ratios = ratio + [1.0, 1.0]
-
-    # Figure size scales with number of subclusters
-    fig_height = 5 + 5 * n_subclusters / 3
-
-
-    fig = plt.figure(figsize=(6, fig_height), constrained_layout=True)
-    gs = fig.add_gridspec(n_subclusters + 2, 1, height_ratios=height_ratios)
-    axes = [fig.add_subplot(gs[i]) for i in range(n_subclusters + 2)]
-
-
+    # Subcluster panels and the combined panel touch; all redshifts sit below them
+    left, bottom, panel_width = 0.52, IMAGE_MARGINS["bottom"], COLUMN_WIDTH_IN - 0.52 - REDSHIFT_MARGIN_IN
+    all_z_height, stack_bottom = 1.25, bottom + 1.25 + 0.34
+    inches_per_count = 1.0 / y_max_combined
+    stack_y_max = y_max_list + [y_max_combined]
+    stack_height = sum(inches_per_count * y_max + NAME_STRIP_IN for y_max in stack_y_max)
+    top = stack_bottom + stack_height
+    fig = plt.figure(figsize=(COLUMN_WIDTH_IN, top + IMAGE_MARGINS["top"]))
+    axes = _add_histogram_stack(fig, left, top, panel_width, y_max_list=stack_y_max, inches_per_count=inches_per_count)
+    ax_all_z = axes_in_inches(fig, left, bottom, panel_width, all_z_height)
 
     # Subcluster histograms
-    for i, (z_vals, (_, z_mean, sigma_v)) in enumerate(zip(z_data, vel_data)):
-        color = colors[i]
-        if color == 'white':
-            color = 'gainsboro'
-        z_bcg = subclusters[i].primary_bcg.z if subclusters[i].primary_bcg is not None else None
-
+    for i, (z_vals, (_, z_mean, _)) in enumerate(zip(z_data, vel_data)):
         ax = axes[i]
-        ax.hist(z_vals, bins=hist_bins, color=color, edgecolor='black', alpha=1.0)
-        ax.set_ylim(0, y_max_list[i] * 1.1)
-        ax.set_xticks([])
-        ax.tick_params(labelbottom=False)
-        # Use consistent tick spacing, e.g., every 4.     #Probably a param option
-        # ax.yaxis.set_major_locator(MultipleLocator(4))
+        ax.hist(z_vals, bins=hist_bins, color=_bar_color(colors[i]), edgecolor='black')
         ax.set_xlim(hist_bins[0]-0.002, hist_bins[-1]+0.002)
-
+        ax.tick_params(bottom=False, labelbottom=False)
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
 
         # Hide the '0' label, but keep the tick
         ax.yaxis.set_major_formatter(FuncFormatter(lambda x, _: '' if x == 0 else f'{int(x)}'))
 
-        # Plot mean redshift line
-        ax.axvline(z_mean, color='black', linestyle='-', lw=1.6, label=f'$\\bar{{z}}$= {z_mean:.5f}')
-
-        # Plot BCG redshift line if available
-        if z_bcg is not None:
-            ax.axvline(z_bcg, color='tab:red', linestyle='-', lw=1.6, label=f'BCG {subclusters[i].label}')
-
-        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
-
-
-        ax.annotate(
-                f"Subcluster {n_subclusters - i}\nN = {len(z_vals)}\n$\\sigma_v$ = {sigma_v:.0f} km/s",
-                xy=(0, 1), xycoords='axes fraction',  # top-left corner of Axes
-                xytext=(6, -6), textcoords='offset points',  # shift right and down
-                ha='left', va='top',
-                fontsize=10,
-                bbox=dict(facecolor='white', edgecolor='gray', alpha=0.7)
-                )
-
-
-        ax.legend(loc='upper right', fontsize=10, frameon=True, framealpha=0.8)
-
-    fig.get_layout_engine().set(hspace=0.0, h_pad =0.0)
+        _mark_mean(ax, z_mean)
+        _mark_bcg(ax, subclusters[i].primary_bcg)
+        _name_panel(ax, f"Subcluster {subclusters[i].label}")
 
     # Combined histogram
-    ax_comb = axes[-2]
-    ax_comb.hist(all_z, bins=hist_bins, color=combined_color, edgecolor='black', alpha = 1.0)
-
-    ax_comb.set_ylim(0, y_max_combined * 1.1)
-
-    plt.gca().yaxis.set_major_locator(MaxNLocator(integer=True))
-    ax_comb.xaxis.set_major_locator(MultipleLocator(0.005))
-    ax_comb.xaxis.set_major_formatter(FormatStrFormatter('%.3f'))
-    ax_comb.tick_params(axis='x', which='major', pad=6)
-    ax_comb.set_xlabel(' ',fontsize=6)
-
-    colors = colors[::-1]
-    subclusters = subclusters[::-1]
-
-
-    for i in range(n_subclusters):
-        sub = subclusters[i]
-        z_bcg = sub.primary_bcg.z if sub.primary_bcg is not None else None
-        color = colors[i]
-        if color == 'white':
-            color = 'gainsboro'
-        if z_bcg is not None:
-            ax_comb.axvline(z_bcg, color=color, linestyle='-', lw=1.6, label=f'BCG {sub.label}')
-
-
-    ax_comb.annotate(
-                f"All Subclusters\nN = {len(all_z)}",
-                xy=(0, 1), xycoords='axes fraction',  # top-left corner of Axes
-                xytext=(6, -6), textcoords='offset points',  # shift right and down
-                ha='left', va='top',
-                fontsize=10,
-                bbox=dict(facecolor='white', edgecolor='gray', alpha=0.7)
-                )
-
-
+    ax_comb = axes[-1]
+    ax_comb.hist(all_z, bins=hist_bins, color=combined_color, edgecolor='black')
     ax_comb.set_xlim(hist_bins[0]-0.002, hist_bins[-1]+0.002)
-    ax_comb.legend(loc='upper right', fontsize=10, frameon=True, framealpha=0.8)
+    ax_comb.yaxis.set_major_locator(MaxNLocator(nbins=5, integer=True))
+    _set_redshift_ticks(ax_comb)
+    for sub in subclusters:
+        _mark_bcg(ax_comb, sub.primary_bcg)
+    _name_panel(ax_comb, "All Subclusters")
 
-    fig.supylabel("Galaxy Counts", fontsize=16)
-    axes[0].set_title(" ", fontsize=6)
-
-    ax_all_z = axes[-1]
+    fig.supylabel("Galaxy Counts", x=0.02)
 
     # Histogram of redshifts in zoom region
-    ax_all_z.hist(z_subset, bins=80, density=False, alpha=0.6, color='b', edgecolor='black')
+    ax_all_z.hist(z_subset, bins=80, color='tab:blue', edgecolor='black')
     ax_all_z.set_xlim(z_low, z_high)
-    ax_all_z.set_xlabel('Redshift (z)')
+    ax_all_z.set_xlabel('Redshift ($z$)')
 
-    # Inset for cluster members
-    axins = inset_axes(ax_all_z, width=1.5, height=1.5, loc='upper right', borderpad=1.5)
-
-    axins.hist(z_inset, bins=12, color='darkorange', edgecolor='black')
-    axins.set_title("Cluster Members", fontsize=10)
-    axins.tick_params(labelsize=8)
-    axins.set_xlabel('z', fontsize=9)
-    axins.set_ylabel('Counts', fontsize=9)
-    axins.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:.3f}"))
-    axins.yaxis.set_major_locator(MaxNLocator(integer=True))
-
-    fig.canvas.draw() # Need to draw before making connection lines
-
-    # Connection lines
-    main_xlim = (cluster_low, cluster_high)
-    main_ylim = ax_all_z.get_ylim()
-    inset_xlim = axins.get_xlim()
-    inset_ylim = axins.get_ylim()
-
-
-    con1 = ConnectionPatch(xyA=(main_xlim[0], main_ylim[0]), coordsA=ax_all_z.transData,
-                        xyB=(inset_xlim[0], inset_ylim[0]), coordsB=axins.transData,
-                        color='gray', linewidth=1,zorder=3)
-    con2 = ConnectionPatch(xyA=(main_xlim[1], main_ylim[0]), coordsA=ax_all_z.transData,
-                        xyB=(inset_xlim[1], inset_ylim[0]), coordsB=axins.transData,
-                        color='gray', linewidth=1,zorder=3)
-
-    for con in [con1, con2]:
-        ax_all_z.add_artist(con)
-
+    _add_member_inset(ax_all_z, z_inset, (cluster_low, cluster_high), width=1.2, height=0.62)
 
     finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots, filename="stacked_redshifts.pdf")
 
@@ -671,13 +695,12 @@ def plot_redshift_histogram_heatmap(cluster, legend_loc="lower right", fig=None,
     colorbar = False
     # -- Setup figure and axes --
     if ax1 is None and ax2 is None:
-        fig = plt.figure(figsize=(6, 9))
-        gs = fig.add_gridspec(2, 1, height_ratios=[0.52, 1], hspace=0.32)
-        ax1 = fig.add_subplot(gs[1], projection=wcs_optical)  # bottom: redshift overlay
-        ax2 = fig.add_subplot(gs[0]) # top: histogram
-        # fig.subplots_adjust(top=0.94, bottom=0.07, left=0.11, right=0.97)
-        # fig.subplots_adjust(top=0.96, bottom=0.1, left=0.15, right=0.97)
-
+        left, bottom = IMAGE_MARGINS["left"], IMAGE_MARGINS["bottom"]
+        panel = COLUMN_WIDTH_IN - left - REDSHIFT_MARGIN_IN
+        hist_bottom = bottom + panel + 1.04   # clears the color bar and the histogram's axis label
+        fig = plt.figure(figsize=(COLUMN_WIDTH_IN, hist_bottom + 1.45 + IMAGE_MARGINS["top"]))
+        ax1 = axes_in_inches(fig, left, bottom, panel, panel, projection=wcs_optical)  # bottom: redshift overlay
+        ax2 = axes_in_inches(fig, left, hist_bottom, panel, 1.45)  # top: histogram
         colorbar = True
 
     # ---------------- Bottom Panel: Optical image with scalebar and legend ----------------
@@ -697,17 +720,14 @@ def plot_redshift_histogram_heatmap(cluster, legend_loc="lower right", fig=None,
                                         save_plots=False,
                                         save_path=None,
                                         colorbar=False,
-                                        density_linewidth = 0.8,
-                                        xray_linewidth = 0.8,
+                                        density_linewidth = DEFAULT_MAP_CONTOUR_LINEWIDTH,
+                                        xray_linewidth = DEFAULT_MAP_CONTOUR_LINEWIDTH,
                                         legend_loc=legend_loc_bottom,
     )
 
 
     ax1.set_aspect('equal')
-    legend = ax1.legend(handles=handles, labels=labels, loc=legend_loc, fontsize=10, frameon=True)
-    legend.set_zorder(200)
-
-    fig.subplots_adjust(top=0.98, bottom=0.1, left=0.2, right=0.94)
+    add_legend(ax1, handles, labels, loc=legend_loc)
 
     # Load spectroscopic data
     spec_df = pd.read_csv(cluster.spec_file)
@@ -739,64 +759,25 @@ def plot_redshift_histogram_heatmap(cluster, legend_loc="lower right", fig=None,
     ax2.hist(z_subset, bins=80, density=False, alpha=1, color=hist_color, edgecolor='black')
 
     ax2.set_xlim(z_low, z_high)
-    ax2.set_xlabel('Redshift (z)', labelpad=8)
-    ax2.set_ylabel('Galaxy Counts', labelpad=36)
+    ax2.set_xlabel('Redshift ($z$)')
+    label_stack(fig, [ax2], ax1, 'Galaxy Counts')
 
+    # Inset for cluster members, with each bar in the color of its redshift on the map
+    bars = _add_member_inset(ax2, z_inset, (cluster_low, cluster_high), width=1.25, height=0.76)
+    for bar in bars:
+        bar.set_facecolor(cmap(norm_hist(bar.get_x() + bar.get_width() / 2)))
 
-    pos = ax1.get_position()
-    ax2.set_position([pos.x0, ax2.get_position().y0, pos.width, ax2.get_position().height])
-
-    # Inset for cluster members
-    axins = inset_axes(ax2, width=1.5, height=1.5, loc='upper right', borderpad=1.5)
-
-    # Plot the histogram and get patches
-    h = axins.hist(z_inset, bins=12, edgecolor='black')
-
-    # Color each bar
-    bin_centers = 0.5 * (h[1][:-1] + h[1][1:])
-    colors = cmap(norm_hist(bin_centers))
-    for patch, color in zip(h[2], colors):
-        patch.set_facecolor(color)
-
-    axins.set_title("Cluster Members", fontsize=10)
-    axins.tick_params(labelsize=8)
-    axins.set_xlabel('z', fontsize=9)
-    axins.set_ylabel('Counts', fontsize=9)
-    axins.xaxis.set_major_formatter(FuncFormatter(lambda x, _: f"{x:.3f}"))
-    axins.yaxis.set_major_locator(MaxNLocator(integer=True))
-
-    fig.canvas.draw() # Need to draw before making connection lines
-
-    # Connection lines
-    main_xlim = (cluster_low, cluster_high)
-    main_ylim = ax2.get_ylim()
-    inset_xlim = axins.get_xlim()
-    inset_ylim = axins.get_ylim()
-
-
-    con1 = ConnectionPatch(xyA=(main_xlim[0], main_ylim[0]), coordsA=ax2.transData,
-                        xyB=(inset_xlim[0], inset_ylim[0]), coordsB=axins.transData,
-                        color='gray', linewidth=1,zorder=3)
-    con2 = ConnectionPatch(xyA=(main_xlim[1], main_ylim[0]), coordsA=ax2.transData,
-                        xyB=(inset_xlim[1], inset_ylim[0]), coordsB=axins.transData,
-                        color='gray', linewidth=1,zorder=3)
-
-    for con in [con1, con2]:
-        ax2.add_artist(con)
-
-    # -- Colorbar: anchored to ax1 via make_axes_locatable so it stays in the layout --
+    # -- Colorbar, along the top of the map --
     if colorbar:
-        divider = make_axes_locatable(ax1)
-        cbar_ax = divider.append_axes("top", size="3%", pad="8%", axes_class=maxes.Axes)
-        cbar = fig.colorbar(sc, cax=cbar_ax, orientation='horizontal')
+        cbar_ax = axes_in_inches(fig, left, bottom + panel + 0.05, panel, 0.09)
+        cbar = fig.colorbar(sc, cax=cbar_ax, orientation='horizontal', format='%.3f',
+                            ticks=round_ticks())
+        cbar.set_label("Member Redshift ($z$)")
         cbar_ax.xaxis.set_ticks_position('top')
         cbar_ax.xaxis.set_label_position('top')
-        cbar.locator = MaxNLocator(nbins=5)
-        cbar.formatter = FormatStrFormatter('%.3f')
-        cbar.update_ticks()
 
     finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots,
-                    filename="redshifts_hist_hmap.pdf", bbox_inches=None)
+                    filename="redshifts_hist_hmap.pdf")
 
 
 def plot_2panel_optical_contours(
@@ -825,7 +806,7 @@ def plot_2panel_optical_contours(
     fig, ax1, ax2 : optional
         Optionally provide pre-existing Figure and Axes.
     legend_loc : str
-        Location for the subcluster legend on the upper/ left panel.
+        Location for the contour legend on the upper/ left panel.
     show_plots, save_plots : bool
         Whether to display or save the plot.
     save_path : str or None
@@ -856,13 +837,15 @@ def plot_2panel_optical_contours(
     # -- Setup figure and axes --
     if ax1 is None and ax2 is None:
         if layout == 'horizontal':
-            fig = plt.figure(figsize=(14, 8))
-            gs = fig.add_gridspec(1, 2, width_ratios=[1, 1], wspace=0.01)
+            figsize, margins = panel_grid(TEXT_WIDTH_IN, rows=1, columns=2, **IMAGE_MARGINS)
+            fig = plt.figure(figsize=figsize)
+            gs = fig.add_gridspec(1, 2, **margins)
             ax1 = fig.add_subplot(gs[0], projection=wcs_optical)  # left: optical
             ax2 = fig.add_subplot(gs[1], projection=wcs_optical, sharey=ax1)  # right: contours
         else:
-            fig = plt.figure(figsize=(6, 10.5))
-            gs = fig.add_gridspec(2, 1, height_ratios=[1, 1], hspace=0.02)
+            figsize, margins = panel_grid(COLUMN_WIDTH_IN, rows=2, columns=1, **IMAGE_MARGINS)
+            fig = plt.figure(figsize=figsize)
+            gs = fig.add_gridspec(2, 1, **margins)
             ax1 = fig.add_subplot(gs[0], projection=wcs_optical)  # top: optical
             ax2 = fig.add_subplot(gs[1], projection=wcs_optical, sharex=ax1)  # bottom: contours
 
@@ -874,7 +857,6 @@ def plot_2panel_optical_contours(
         fig=fig, ax=ax1,
         show_plots=False,
         save_plots=False,
-        legend_loc=legend_loc,
         **kwargs
     )
 
@@ -901,14 +883,7 @@ def plot_2panel_optical_contours(
         show_scalebar=False,
         **kwargs
     )
-    legend = ax1.legend(handles=handles, labels=labels, loc=legend_loc, fontsize=10, frameon=True)
-    legend.set_zorder(20)
-
-    if layout == 'horizontal':
-        fig.subplots_adjust(wspace=0.04, left=0.09, right=0.92, top=0.96, bottom=0.09)
-    else:
-        fig.subplots_adjust(hspace=0.08, top=0.98, bottom=0.1, left=0.2, right=0.94)
-
+    add_legend(ax1, handles, labels, loc=legend_loc, background="dark")
 
     suffix = "_hor" if layout == "horizontal" else "_vert"
     finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots, filename=f"2panel_optical_contours{suffix}.pdf")
@@ -989,14 +964,18 @@ def plot_3panel_optical_subclusters_figure(
         ax1, ax2, ax3 = axes
     else:
         if layout == 'horizontal':
-            fig = plt.figure(figsize=(21, 7)) if fig is None else fig
-            gs = fig.add_gridspec(1, 3, width_ratios=[1, 1, 1], wspace=0.07)
+            figsize, margins = panel_grid(TEXT_WIDTH_IN, rows=1, columns=3, **IMAGE_MARGINS)
+            fig = plt.figure(figsize=figsize) if fig is None else fig
+            gs = fig.add_gridspec(1, 3, **margins)
             ax1 = fig.add_subplot(gs[0], projection=wcs_optical)
             ax2 = fig.add_subplot(gs[1], projection=wcs_optical, sharey=ax1)
             ax3 = fig.add_subplot(gs[2], projection=wcs_optical, sharey=ax1)
         else:
-            fig = plt.figure(figsize=(7, 18)) if fig is None else fig
-            gs = fig.add_gridspec(3, 1, height_ratios=[1, 1, 1], hspace=0.01)
+            # Wider side margins keep three stacked panels within one page
+            side_margins = {**IMAGE_MARGINS, "left": 1.00, "right": 0.34}
+            figsize, margins = panel_grid(COLUMN_WIDTH_IN, rows=3, columns=1, **side_margins)
+            fig = plt.figure(figsize=figsize) if fig is None else fig
+            gs = fig.add_gridspec(3, 1, **margins)
             ax1 = fig.add_subplot(gs[0], projection=wcs_optical)
             ax2 = fig.add_subplot(gs[1], projection=wcs_optical, sharex=ax1)
             ax3 = fig.add_subplot(gs[2], projection=wcs_optical, sharex=ax1)
@@ -1028,8 +1007,7 @@ def plot_3panel_optical_subclusters_figure(
     )
 
     if show_legend:
-        leg = ax1.legend(handles=handles, labels=labels, loc=legend_loc, fontsize=10, frameon=True)
-        leg.set_zorder(20)
+        add_legend(ax1, handles, labels, loc=legend_loc, background="dark")
 
     # Panel 3: Subcluster members and regions
     fig, ax3 = plot_subcluster_members_and_regions(
@@ -1055,12 +1033,6 @@ def plot_3panel_optical_subclusters_figure(
     else:
         ax1.tick_params(axis='x', labelbottom=False)
         ax2.tick_params(axis='x', labelbottom=False)
-
-    # Adjust figure spacing
-    if layout == 'horizontal':
-        fig.subplots_adjust(wspace=0.01, hspace=0.01, top=0.95, bottom=0.1, left=0.08, right=0.98)
-    else:
-        fig.subplots_adjust(hspace=0.08, top=0.98, bottom=0.07, left=0.1, right=0.99)
 
     suffix = "_hor" if layout == "horizontal" else "_vert"
     finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots, filename=f"cluster_3panel{suffix}.pdf")
@@ -1125,8 +1097,9 @@ def plot_combined_4panel_figure(
     with fits.open(optical_image_file) as hdul:
         wcs_optical = WCS(hdul[0].header, naxis=2)
 
-    fig = plt.figure(figsize=(13.4, 12))
-    gs = fig.add_gridspec(2, 2, width_ratios=[1, 1], height_ratios=[1, 1], wspace=0.0, hspace=0.04)
+    figsize, margins = panel_grid(TEXT_WIDTH_IN, rows=2, columns=2, **COLORBAR_MARGINS)
+    fig = plt.figure(figsize=figsize)
+    gs = fig.add_gridspec(2, 2, **margins)
 
     ax1 = fig.add_subplot(gs[0, 0], projection=wcs_optical)
     ax2 = fig.add_subplot(gs[1, 0], projection=wcs_optical)
@@ -1166,25 +1139,14 @@ def plot_combined_4panel_figure(
 
 
     ax3.set_ylabel('')
-    ax3.tick_params(axis='y', labelleft=False, pad=0)
-    ax3.legend_.remove()
+    ax3.tick_params(axis='y', labelleft=False)
+    if ax3.get_legend() is not None:
+        ax3.get_legend().remove()
 
     ax4.set_ylabel('')
-    ax4.tick_params(axis='y', labelleft=False, pad=0)
+    ax4.tick_params(axis='y', labelleft=False)
 
-
-    fig.subplots_adjust(left=0.085, right=0.90)
-
-
-    # After scatter plotted in ax3
-    pos = ax3.get_position()
-    cbar_ax = fig.add_axes([pos.x1 + 0.01, pos.y0, 0.015, pos.height])
-    cbar = fig.colorbar(sc, cax=cbar_ax)
-    cbar.set_label("Redshift (z)")
-    cbar.locator = MaxNLocator(nbins=5)
-    cbar.formatter = FormatStrFormatter('%.3f')
-    cbar.update_ticks()
-
+    add_side_colorbar(fig, sc, ax3, "Redshift ($z$)", ticks=round_ticks(), tick_format='%.3f')
 
     finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots, filename="combined_4panel.pdf")
     return fig
@@ -1212,6 +1174,7 @@ def plot_subcluster_regions_and_histograms(
     region boundaries, and photometric members on the optical image of the cluster.
 
     - Histogram panel heights are scaled dynamically by galaxy count.
+    - A solid line marks each subcluster's mean redshift and a dashed line its BCG.
 
 
     Parameters
@@ -1260,51 +1223,36 @@ def plot_subcluster_regions_and_histograms(
     n_subclusters = len(z_data)
     hist_bins = np.linspace(min(np.concatenate(z_data)), max(np.concatenate(z_data)), 24)
     y_max_list = [np.histogram(zs, bins=hist_bins)[0].max() for zs in z_data]
-    y_max_list = [2 if val == 1 else val for val in y_max_list]
-    ratio = (np.array(y_max_list) * n_subclusters) / (sum(y_max_list) * 6)
-    height_ratios = ratio.tolist() + [1]  # image panel taller
+    y_max_list = [max(y_max, 2) for y_max in y_max_list]  # Keep panels with 0 or 1 members from collapsing
 
-    fig = plt.figure(figsize=(6, 6.75 + n_subclusters))
-    gs = GridSpec(n_subclusters + 1, 1, height_ratios=height_ratios, hspace=0.0)
+    # Histograms are stacked over the image
+    left, bottom = IMAGE_MARGINS["left"], IMAGE_MARGINS["bottom"]
+    panel = COLUMN_WIDTH_IN - left - REDSHIFT_MARGIN_IN
+    top = bottom + panel + 0.54 + n_subclusters * (HISTOGRAM_HEIGHT_IN + NAME_STRIP_IN)
+    fig = plt.figure(figsize=(COLUMN_WIDTH_IN, top + IMAGE_MARGINS["top"]))
+    inches_per_count = HISTOGRAM_HEIGHT_IN * n_subclusters / sum(y_max_list)
+    ax_list = _add_histogram_stack(fig, left, top, panel, y_max_list=y_max_list, inches_per_count=inches_per_count)
 
-    ax_list = [fig.add_subplot(gs[i]) for i in range(0, n_subclusters)]
-    ax_img = fig.add_subplot(gs[-1], projection=WCS(fits.getheader(_get_optical(cluster), 0), naxis=2))
+    wcs_optical = WCS(fits.getheader(_get_optical(cluster), 0), naxis=2)
+    ax_img = axes_in_inches(fig, left, bottom, panel, panel, projection=wcs_optical)
 
     # ---------------- Top Panels: Histograms ----------------
     for i, ax in enumerate(ax_list):
-        zs = z_data[i]
-        z_mean = vel_data[i][1]
-        sigma_v = vel_data[i][2]
-        color = colors[i] if colors[i] != 'white' else 'gainsboro'
         # Each histogram panel corresponds to active_subs[i] (combined/dominant list),
         # not subclusters[i] (the full list)
         sub = active_subs[i]
-        primary = sub.primary_bcg
-        z_bcg = primary.z if primary is not None else None
-        bcg_label = primary.label if primary is not None else sub.label
-
-        ax.hist(zs, bins=hist_bins, color=color, edgecolor='black')
-        ax.axvline(z_mean, color='black', lw=1.5, linestyle='-', label=f"$\\bar{{z}}$ = {z_mean:.4f}")
-        if z_bcg is not None:
-            ax.axvline(z_bcg, color='tab:red', lw=1.5, linestyle='-', label=f"BCG {bcg_label}")
+        ax.hist(z_data[i], bins=hist_bins, color=_bar_color(colors[i]), edgecolor='black')
         ax.set_xlim(hist_bins[0]-0.002, hist_bins[-1]+0.002)
-        ax.set_ylim(0, y_max_list[i]*1.1)
-        ax.legend(fontsize=9, loc='upper right')
-        ax.yaxis.set_major_locator(MultipleLocator(2))
-        # ax.yaxis.set_major_locator(MaxNLocator(integer=True))
-        ax.xaxis.set_major_formatter(FormatStrFormatter('%.3f'))
-        ax.annotate(f"Subcluster {sub.display_label}\nN = {len(zs)}\n$\\sigma_v$ = {round(sigma_v, -1):.0f} km/s",
-                    xy=(0, 1), xycoords='axes fraction', xytext=(6, -6),
-                    textcoords='offset points', ha='left', va='top',
-                    fontsize=9, bbox=dict(facecolor='white', edgecolor='gray', alpha=0.7))
+        ax.yaxis.set_major_locator(MaxNLocator(nbins=4, integer=True))
+        _set_redshift_ticks(ax)
+        _mark_mean(ax, vel_data[i][1])
+        _mark_bcg(ax, sub.primary_bcg)
+        _name_panel(ax, f"Subcluster {sub.display_label}")
         if i < n_subclusters - 1:
-            ax.tick_params(labelbottom=False)
-            ax.set_xticks([])
+            ax.tick_params(bottom=False, labelbottom=False)
             ax.yaxis.set_major_formatter(FuncFormatter(lambda x, _: '' if x == 0 else f'{int(x)}'))
-            ax.tick_params(axis='x', which='major', pad=0)
         else:
-            ax.set_xlabel("Redshift (z)")
-
+            ax.set_xlabel("Redshift ($z$)")
 
     # ---------------- Top Panel: Contours + Regions ----------------
     plot_subcluster_members_and_regions(
@@ -1325,23 +1273,8 @@ def plot_subcluster_regions_and_histograms(
     )
 
 
-    ax_img.set_xlabel('')
-    ax_img.set_xticklabels([])
-    ax_img.set_ylabel('Decl.')
-    ax_img.set_xlabel('R.A.')
-    ax_img.set_aspect('equal')
-    ax_img.set_title(" ", fontsize=6)
-
-    fig.subplots_adjust(top=0.96, bottom=0.02, left=0.2, right=0.94)
-    # Get position of top and bottom histogram axes in figure coordinates
-    bbox_top = ax_list[0].get_position()
-    bbox_bot = ax_list[-1].get_position()
-
-    # Compute center between top and bottom axes
-    y_c = (bbox_top.y1 + bbox_bot.y0) / 2
-    x_l = bbox_top.x0 - 0.16
-
-    fig.text(x_l, y_c, "Galaxy Counts", va='center', ha='center', rotation='vertical')
+    # One label for the whole stack of histograms, in line with the image's
+    label_stack(fig, ax_list, ax_img, "Galaxy Counts")
 
     finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots, filename="subcluster_histograms.pdf")
     return fig
@@ -1383,9 +1316,9 @@ def plot_gmm_histogram(z, valid_gaussians, plot_total=True, bins=60, n_inset_max
         return
 
     z = np.asarray(z)
-    fig, ax = plt.subplots(figsize=(14, 8))
+    fig, ax = plt.subplots(figsize=(TEXT_WIDTH_IN, 4.06))
 
-    counts, bins_hist, _ = ax.hist(z, bins=bins, color='b', alpha=0.6, edgecolor='black', zorder=5)
+    counts, bins_hist, _ = ax.hist(z, bins=bins, color='tab:blue', edgecolor='black', zorder=5)
     bin_width = bins_hist[1] - bins_hist[0]
     x = np.linspace(z.min(), z.max(), 1000)
 
@@ -1399,14 +1332,14 @@ def plot_gmm_histogram(z, valid_gaussians, plot_total=True, bins=60, n_inset_max
         N_local = np.sum(region_mask)
         inset_info.append({'idx': idx, 'N_local': N_local, 'mean': mean})
         gaussian = scipy.stats.norm.pdf(x, mean, std) * N_local * bin_width
-        ax.plot(x, gaussian, linestyle='dashed', linewidth=2, color=color, zorder=7,
+        ax.plot(x, gaussian, linestyle='dashed', linewidth=1, color=color, zorder=7,
                 label=f"SC {idx+1}: z={mean:.3f}, $\\sigma$={std:.4f}, N={N_local}")
 
     if plot_total and fit_info is not None:
         total_gmm = np.zeros_like(x)
         for mean, std, weight in zip(fit_info['means'], fit_info['stds'], fit_info['weights']):
             total_gmm += scipy.stats.norm.pdf(x, mean, std) * weight * len(z) * bin_width
-        ax.plot(x, total_gmm, color='grey', alpha=0.7, lw=2, zorder=6, label="Total GMM Fit")
+        ax.plot(x, total_gmm, color='black', lw=1, zorder=6, label="Total GMM Fit")
 
     ax.set_xlabel("Redshift z")
     if z.min() < 0:
@@ -1414,7 +1347,7 @@ def plot_gmm_histogram(z, valid_gaussians, plot_total=True, bins=60, n_inset_max
     else:
         ax.set_xlim(z.min() - 0.05, z.max() + 0.05)
     ax.set_ylabel("Galaxy Counts")
-    ax.legend(fontsize=9, loc='upper left')
+    ax.legend(loc='upper left')
     plt.tight_layout()
 
     n_inset = min(n_inset_max, len(valid_gaussians))
@@ -1444,10 +1377,9 @@ def plot_gmm_histogram(z, valid_gaussians, plot_total=True, bins=60, n_inset_max
         color = gaussian_colors[i]
         axins = fig.add_axes([x0, y0, inset_width, inset_height])
         axins.hist(z_sub, bins=15, color=color, edgecolor='black')
-        axins.set_title(f"SC {i+1}", fontsize=9)
-        axins.set_xlabel("z", fontsize=8)
-        axins.set_ylabel("N", fontsize=8)
-        axins.tick_params(labelsize=7)
+        axins.set_title(f"SC {i+1}", pad=3)
+        axins.set_xlabel("z", labelpad=1)
+        axins.set_ylabel("N", labelpad=1)
         axins.set_xlim(z_low_fit, z_high_fit)
 
         inset_xlim = axins.get_xlim()
@@ -1496,7 +1428,7 @@ def plot_stacked_velocity_histograms(vel_data, bins=25, color=None, combined_col
         return
 
     n_panels = len(nonempty) + (1 if with_all else 0)
-    fig, axes = plt.subplots(n_panels, 1, figsize=(7, 2.5 * n_panels), sharex=False)
+    fig, axes = plt.subplots(n_panels, 1, figsize=(COLUMN_WIDTH_IN, 1.4 * n_panels), sharex=False)
     if n_panels == 1:
         axes = [axes]
     fig.subplots_adjust(hspace=0.25)
@@ -1509,19 +1441,19 @@ def plot_stacked_velocity_histograms(vel_data, bins=25, color=None, combined_col
     else:
         subcluster_colors = color
 
-    textbox_props = dict(boxstyle="round,pad=0.35", fc="lightgrey", ec="0.5", alpha=0.5, linewidth=1)
+    textbox_props = dict(boxstyle="round,pad=0.35", fc="lightgrey", ec="0.5", alpha=0.5, linewidth=0.5)
 
     for panel_idx, (orig_idx, (velocities, z_mean, sigma_v)) in enumerate(nonempty):
         ax = axes[panel_idx]
         vmin, vmax = np.min(velocities), np.max(velocities)
         bins_local = np.linspace(vmin, vmax, bins)
         ax.hist(velocities, bins=bins_local, color=subcluster_colors[orig_idx], edgecolor='black', density=False)
-        ax.set_title(f"SC {orig_idx+1}", loc='left', fontsize=11)
+        ax.set_title(f"SC {orig_idx+1}", loc='left')
         ax.set_xlim(vmin, vmax)
         ax.axvline(0, color='gray', linestyle=':', linewidth=1, zorder=1)
         textstr = f"$\\bar{{z}}$ = {z_mean:.4f}\n$\\sigma_v$ = {sigma_v:.0f} km/s"
         ax.text(0.98, 0.96, textstr, transform=ax.transAxes, ha='right', va='top',
-                fontsize=10, bbox=textbox_props)
+                bbox=textbox_props)
 
     if with_all:
         all_velocities = np.concatenate([v[1][0] for v in nonempty])
@@ -1530,10 +1462,10 @@ def plot_stacked_velocity_histograms(vel_data, bins=25, color=None, combined_col
         bins_all = np.linspace(vmin, vmax, bins)
         ax_comb.hist(all_velocities, bins=bins_all, color=combined_color, edgecolor='black', density=False)
         ax_comb.set_xlabel("Velocity (km/s)")
-        ax_comb.set_title("All", loc='left', fontsize=11)
+        ax_comb.set_title("All", loc='left')
         ax_comb.axvline(0, color='gray', linestyle=':', linewidth=1, zorder=1)
 
-    fig.supylabel("Galaxy Counts", fontsize=16)
-    fig.suptitle("Subcluster Velocity Distributions", fontsize=15)
+    fig.supylabel("Galaxy Counts")
+    fig.suptitle("Subcluster Velocity Distributions", fontsize=LABEL_SIZE_PT)
     plt.tight_layout(rect=[0, 0, 1, 0.97])
     finalize_figure(fig, save_path=save_path, save_plots=save_plots, show_plots=show_plots, filename="velocity_histograms.pdf")
