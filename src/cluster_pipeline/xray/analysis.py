@@ -76,7 +76,7 @@ def profile_between_points(
             return float(x), float(y)
         if isinstance(pt, (tuple, list, np.ndarray)) and len(pt) == 2:
             a, b = float(pt[0]), float(pt[1])
-            if -1.0 <= b <= 91.0 and -1.0 <= a <= 361.0:  # looks like (RA, Dec)
+            if abs(a) <= 360.0 and abs(b) <= 90.0:  # looks like (RA, Dec)
                 x, y = wcs.world_to_pixel(SkyCoord(a*u.deg, b*u.deg))
                 return float(x), float(y)
             return a, b  # assume pixel coords
