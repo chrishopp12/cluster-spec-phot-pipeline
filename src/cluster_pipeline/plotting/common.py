@@ -13,20 +13,32 @@ kept independent of any specific plot type so they can be composed freely.
 Key functions:
   - setup_plot_style()       Set publication rcParams (call from CLI entry
                               points, not at import time)
+  - panel_grid()             Size a figure around a grid of panels, from
+                              margins in inches
+  - axes_in_inches()         Add axes at a position given in inches
+  - add_side_colorbar()      Draw a color bar beside a panel, at its height
+  - align_colorbar_labels()  Line up the labels of stacked color bars
+  - label_stack()            Label a stack of panels in line with the sky
+                              panel below it
+  - round_ticks()            Tick locator for round numbers
   - finalize_figure()        Save figure to PDF via atomic temp-file staging,
                               optionally display, then close
   - resolve_save_path()      Turn (save_path, filename) into a full path
   - make_simple_wcs()        Build a simple TAN WCS spanning an RA/Dec box
   - evaluate_kde_grid()      Gaussian-KDE a weighted 2D point set onto a mesh
-  - add_scalebar()           Draw a dual-label scale bar (kpc + arcmin) on a
+  - add_scalebar()           Draw a scale bar labeled in arcmin and kpc on a
                               WCS axis using the cluster redshift
-  - overlay_bcg_markers()    Plot BCG positions as star/circle markers with a
-                              color palette and legend
+  - add_legend()             Draw a legend styled for an image or a white
+                              background
+  - overlay_bcg_markers()    Plot BCG positions as star/circle markers, each
+                              with its label beside it
 
 Requirements:
   - astropy, matplotlib, numpy, pandas, scipy
 
 Notes:
+  - Every figure is drawn at its printed width (COLUMN_WIDTH_IN or
+    TEXT_WIDTH_IN), so text and line sizes are the sizes on the page.
   - finalize_figure() writes to a local temp directory first, then moves
     the file into place, avoiding partial-write issues on network mounts.
   - BCG marker colors follow the _BCG_COLORS palette; the first BCG swaps
@@ -46,18 +58,51 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 import matplotlib as mpl
+import matplotlib.patheffects as path_effects
 import matplotlib.pyplot as plt
 import astropy.units as u
 from astropy.wcs import WCS
+from astropy.wcs.utils import proj_plane_pixel_scales
+from matplotlib.ticker import MaxNLocator
 from scipy.stats import gaussian_kde
 
 from cluster_pipeline.utils import pop_prefixed_kwargs
 from cluster_pipeline.utils.coordinates import make_skycoord
 from cluster_pipeline.utils.cosmology import redshift_to_proper_distance
-from cluster_pipeline.constants import DEFAULT_DPI, DEFAULT_MARKER_SIZE_BCG
+from cluster_pipeline.constants import (
+    DEFAULT_DPI,
+    DEFAULT_MARKER_SIZE_BCG,
+    DEFAULT_SCREEN_DPI,
+    LABEL_SIZE_PT,
+    SMALL_SIZE_PT,
+    TICK_SIZE_PT,
+)
 
 if TYPE_CHECKING:
+    from matplotlib.cm import ScalarMappable
+    from matplotlib.colorbar import Colorbar
+    from matplotlib.legend import Legend
+    from matplotlib.ticker import Locator
+
     from cluster_pipeline.models.bcg import BCG
+
+
+SCALEBAR_LENGTHS_ARCMIN = (1, 2, 5, 10, 20)        # Lengths a scale bar can take
+SCALEBAR_MIN_IN = 0.2                              # Shortest scale bar on the page, in inches
+IMAGE_LEGEND_COLOR = "#1c1c1c"                     # Legend background on a sky image
+
+# Where a label can sit around its marker, in points, in order of preference
+LABEL_SPOTS = np.array([
+    (7.0, 6.0), (7.0, -6.0), (-7.0, 6.0), (-7.0, -6.0),
+    (0.0, 9.0), (0.0, -9.0), (9.0, 0.0), (-9.0, 0.0),
+])
+LABEL_CLEARANCE = 9.0   # Distance to other markers and labels that is far enough, in points
+
+# Margins around sky panels that fit R.A. and Decl. labels, in inches
+IMAGE_MARGINS = {"left": 0.76, "right": 0.12, "bottom": 0.48, "top": 0.06}
+
+# The same margins with room for a color bar and its label at the right
+COLORBAR_MARGINS = {**IMAGE_MARGINS, "right": 0.82}
 
 
 def setup_plot_style():
@@ -71,6 +116,50 @@ def setup_plot_style():
     plt.rcParams['axes.titlesize'] = 14
     plt.rcParams['xtick.labelsize'] = 14
     plt.rcParams['ytick.labelsize'] = 14
+
+
+def panel_grid(
+    width_in: float,
+    *,
+    rows: int,
+    columns: int,
+    left: float,
+    right: float,
+    bottom: float,
+    top: float,
+    gap: float = 0.13,
+) -> tuple[tuple[float, float], dict[str, float]]:
+    """Size a figure so that a grid of square panels fills its width exactly.
+
+    Parameters
+    ----------
+    width_in : float
+        Figure width, in inches.
+    rows, columns : int
+        Shape of the grid.
+    left, right, bottom, top : float
+        Margins around the grid, in inches.
+    gap : float
+        Space between neighboring panels, in inches. [default: 0.13]
+
+    Returns
+    -------
+    figsize : tuple[float, float]
+        Figure width and height, in inches.
+    margins : dict[str, float]
+        Keyword arguments for ``fig.add_gridspec``.
+    """
+    panel = (width_in - left - right - (columns - 1) * gap) / columns
+    height_in = bottom + top + rows * panel + (rows - 1) * gap
+    margins = {
+        "left": left / width_in,
+        "right": 1 - right / width_in,
+        "bottom": bottom / height_in,
+        "top": 1 - top / height_in,
+        "wspace": gap / panel,
+        "hspace": gap / panel,
+    }
+    return (width_in, height_in), margins
 
 
 def resolve_save_path(
@@ -98,6 +187,110 @@ def resolve_save_path(
     if save_plots and save_path is not None:
         return os.path.join(save_path, filename) if os.path.isdir(save_path) else save_path
     return None
+
+
+def axes_in_inches(
+    fig: plt.Figure,
+    left: float,
+    bottom: float,
+    width: float,
+    height: float,
+    **kwargs,
+) -> plt.Axes:
+    """Add axes at a position given in inches from the lower left corner."""
+    fig_width, fig_height = fig.get_size_inches()
+    box = [left / fig_width, bottom / fig_height, width / fig_width, height / fig_height]
+    return fig.add_axes(box, **kwargs)
+
+
+def add_side_colorbar(
+    fig: plt.Figure,
+    mappable: ScalarMappable,
+    ax: plt.Axes,
+    label: str,
+    *,
+    top_ax: plt.Axes | None = None,
+    ticks: Locator | None = None,
+    tick_format: str | None = None,
+) -> Colorbar:
+    """Draw a color bar to the right of a panel, at the height of the panel.
+
+    Parameters
+    ----------
+    fig : plt.Figure
+        The figure, with room at the right of the panel (see COLORBAR_MARGINS).
+    mappable : ScalarMappable
+        The artist whose colors the bar explains.
+    ax : plt.Axes
+        The panel.
+    label : str
+        Label of the color bar.
+    top_ax : plt.Axes or None
+        A second panel, on top of the first, that the bar also covers. [default: None]
+    ticks : Locator or None
+        Where the ticks go. None leaves it to matplotlib. [default: None]
+    tick_format : str or None
+        Format of the tick labels, such as ``"%.3f"``. [default: None]
+
+    Returns
+    -------
+    cbar : Colorbar
+        The color bar.
+    """
+    fig_width, fig_height = fig.get_size_inches()
+    box = ax.get_position()
+    top = box.y1 if top_ax is None else top_ax.get_position().y1
+    cbar_ax = axes_in_inches(
+        fig, box.x1 * fig_width + 0.06, box.y0 * fig_height, 0.09, (top - box.y0) * fig_height,
+    )
+    cbar = fig.colorbar(mappable, cax=cbar_ax, ticks=ticks, format=tick_format)
+    cbar.set_label(label)
+    return cbar
+
+
+def align_colorbar_labels(fig: plt.Figure, cbars: list[Colorbar], *, pad_pt: float = 6.0) -> None:
+    """Line up the labels of color bars that are stacked above each other.
+
+    Parameters
+    ----------
+    fig : plt.Figure
+        The figure.
+    cbars : list[Colorbar]
+        Vertical color bars with the same left edge and width.
+    pad_pt : float
+        Space between the widest tick label and the labels, in points. [default: 6]
+    """
+    fig.canvas.draw()   # tick labels have no size until they are drawn
+    tick_labels = [tick for cbar in cbars for tick in cbar.ax.get_yticklabels() if tick.get_text()]
+    right_edge = max(tick.get_window_extent().x1 for tick in tick_labels) + pad_pt * fig.dpi / 72
+    for cbar in cbars:
+        x_label, _ = cbar.ax.transAxes.inverted().transform((right_edge, 0))
+        cbar.ax.yaxis.set_label_coords(x_label, 0.5)
+
+
+def label_stack(fig: plt.Figure, panels: list[plt.Axes], sky_ax: plt.Axes, label: str) -> None:
+    """Give a stack of panels one y-axis label, in line with the Decl. label below it.
+
+    Parameters
+    ----------
+    fig : plt.Figure
+        The figure.
+    panels : list[plt.Axes]
+        The panels the label is for, from top to bottom.
+    sky_ax : plt.Axes
+        The sky panel underneath.
+    label : str
+        The label.
+    """
+    fig.canvas.draw()   # the Decl. label has no position until it is drawn
+    left = sky_ax.get_tightbbox(fig.canvas.get_renderer()).x0 / fig.bbox.width
+    center = (panels[0].get_position().y1 + panels[-1].get_position().y0) / 2
+    fig.text(left, center, label, rotation="vertical", ha="left", va="center", fontsize=LABEL_SIZE_PT)
+
+
+def round_ticks(count: int = 6) -> MaxNLocator:
+    """Tick locator for at most ``count`` steps between round numbers."""
+    return MaxNLocator(nbins=count, steps=(1, 2, 5, 10))
 
 
 def finalize_figure(
@@ -192,6 +385,11 @@ def evaluate_kde_grid(x, y, weights, bandwidth, npix):
     x_mesh, y_mesh = np.meshgrid(x_grid, y_grid)
     density = kde(np.vstack([x_mesh.ravel(), y_mesh.ravel()])).reshape(x_mesh.shape)
     return x_mesh, y_mesh, density
+
+
+def _halo(color: str) -> list[path_effects.AbstractPathEffect]:
+    """A thin edge that keeps text readable over an image."""
+    return [path_effects.withStroke(linewidth=1.5, foreground=color)]
 
 
 def add_scalebar(
@@ -301,6 +499,54 @@ def add_scalebar(
         zorder=100,
         **scalebar_kwargs,
     )
+
+
+def add_legend(
+    ax: plt.Axes,
+    handles: list,
+    labels: list[str],
+    *,
+    loc: str,
+    background: str = "light",
+    markerscale: float = 1.0,
+    zorder: int = 200,
+) -> Legend:
+    """Draw a legend that reads on a sky image or on a white background.
+
+    Parameters
+    ----------
+    ax : matplotlib.axes.Axes
+        Axis to draw on.
+    handles, labels : list
+        Legend entries.
+    loc : str
+        Legend location.
+    background : str
+        ``"dark"`` for a sky image, ``"light"`` for white. [default: "light"]
+    markerscale : float
+        Size of the markers relative to the plot. [default: 1.0]
+    zorder : int
+        Z-order for the legend. [default: 200]
+
+    Returns
+    -------
+    legend : matplotlib.legend.Legend
+        The legend.
+    """
+    on_image = background == "dark"
+    legend = ax.legend(
+        handles,
+        labels,
+        loc=loc,
+        frameon=True,
+        facecolor=IMAGE_LEGEND_COLOR if on_image else "white",
+        edgecolor="none" if on_image else "0.5",
+        labelcolor="white" if on_image else "black",
+        framealpha=0.85 if on_image else 1.0,
+        markerscale=markerscale,
+    )
+    legend.set_zorder(zorder)
+    return legend
 
 
 # --------------------------------------------------------------------------
