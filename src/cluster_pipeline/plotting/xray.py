@@ -673,6 +673,39 @@ def make_plots(
     )
 
 
+def _surface_brightness_unit(header: fits.Header, wcs: WCS) -> tuple[str, float]:
+    """Find the unit of an X-ray image, as an amount per square degree.
+
+    Parameters
+    ----------
+    header : fits.Header
+        Header of the X-ray image. An image whose BUNIT is not per pixel is
+        taken to hold counts per second per square degree.
+    wcs : WCS
+        WCS of the X-ray image.
+
+    Returns
+    -------
+    unit : str
+        The unit for a label, without its "per square degree".
+    factor : float
+        Number that turns the image's values into that unit per square degree.
+    """
+    file_unit = u.Unit(header.get("BUNIT", ""), parse_strict="silent")
+    if u.pixel not in file_unit.bases:
+        return "cts s$^{-1}$", 1.0
+    unit = (file_unit * u.pixel).to_string("latex_inline")
+    return unit, 1 / wcs.proj_plane_pixel_area().to_value(u.deg**2)
+
+
+def _split_power_of_ten(image: np.ndarray) -> tuple[np.ndarray, str]:
+    """Divide very large or small values by a power of ten, and write it for a label."""
+    exponent = int(np.floor(np.log10(np.nanmax(np.abs(image)))))
+    if -3 <= exponent <= 3:
+        return image, ""
+    return image / 10.0**exponent, f"10$^{{{exponent}}}$ "
+
+
 def gaussian_grad_magnitude(
     cluster,
     xray_file,
@@ -710,7 +743,11 @@ def gaussian_grad_magnitude(
         optical_data = np.transpose(optical_image_data, (1, 2, 0)) if optical_image_data.ndim == 3 else optical_image_data
 
     xray_data = fits.getdata(xray_file)
-    wcs_xray = WCS(fits.getheader(xray_file), naxis=2)
+    header_xray = fits.getheader(xray_file)
+    wcs_xray = WCS(header_xray, naxis=2)
+    unit, factor = _surface_brightness_unit(header_xray, wcs_xray)
+    if factor != 1:
+        xray_data = xray_data * factor
 
     pixscale_xray = wcs_xray.proj_plane_pixel_scales()[0] * 3600  # arcsec/pixel
     pixscale_optical = wcs_optical.proj_plane_pixel_scales()[0]   # arcsec/pixel
@@ -733,6 +770,11 @@ def gaussian_grad_magnitude(
     broad = gaussian_filter(xray_reprojected, sigma=5 * kernel_std_optical)
     unsharp = fine - broad
 
+    # A power of ten goes into the label, with the unit
+    brightness, brightness_power = _split_power_of_ten(xray_data if with_raw else xray_smoothed)
+    gradient_magnitude, gradient_power = _split_power_of_ten(gradient_magnitude)
+    unsharp, unsharp_power = _split_power_of_ten(unsharp)
+
     # --- Full-width horizontal cut at fixed Dec ---
     ny_opt, nx_opt = optical_data.shape[:2]
     dec_cut_deg = wcs_optical.pixel_to_world(nx_opt/2, ny_opt/2).dec.deg -0.4/60
@@ -753,7 +795,7 @@ def gaussian_grad_magnitude(
     if with_raw:
         # Profile over optical span, sampled from native X-ray image + WCS
         s_h, sb_h, xh, yh = profile_between_points(
-            image2d=xray_data,                # native X-ray image
+            image2d=brightness,               # native X-ray image
             wcs=wcs_xray,                     # native X-ray WCS
             p1=p_left_world, p2=p_right_world,
             n_samples=nx_opt,                 # match optical width
@@ -763,7 +805,7 @@ def gaussian_grad_magnitude(
     else:
         # Profile along the full width at that Dec
         s_h, sb_h, xh, yh = profile_between_points(
-            image2d=xray_smoothed, wcs=wcs_optical,
+            image2d=brightness, wcs=wcs_optical,
             p1=p_left_world, p2=p_right_world,
             n_samples=nx_opt, width_pix=1, aggregate="mean",
         )
@@ -786,10 +828,10 @@ def gaussian_grad_magnitude(
         ax1.imshow(optical_data, origin='lower', alpha=0.3)
         ax1.set_xlim(ax1.get_xlim())
         ax1.set_ylim(ax1.get_ylim())
-        im1 = ax1.imshow(xray_data, cmap='magma', origin='lower',
+        im1 = ax1.imshow(brightness, cmap='magma', origin='lower',
                 transform=ax1.get_transform(wcs_xray),
-                vmin=np.percentile(xray_data, 5),
-                vmax=np.percentile(xray_data, 99.95))
+                vmin=np.percentile(brightness, 5),
+                vmax=np.percentile(brightness, 99.95))
         ax1.plot(xh, yh, color="white", linestyle='--', lw=0.7, alpha=0.5, transform=ax1.get_transform(wcs_xray))
 
     else:
@@ -797,9 +839,9 @@ def gaussian_grad_magnitude(
         ax1.imshow(optical_data, origin='lower', alpha=0.3)
         ax1.set_xlim(ax1.get_xlim())
         ax1.set_ylim(ax1.get_ylim())
-        im1 = ax1.imshow(xray_smoothed, cmap='magma', origin='lower',
-                vmin=np.percentile(xray_smoothed, 5),
-                vmax=np.percentile(xray_smoothed, 99.95))
+        im1 = ax1.imshow(brightness, cmap='magma', origin='lower',
+                vmin=np.percentile(brightness, 5),
+                vmax=np.percentile(brightness, 99.95))
         ax1.plot(xh, yh, color="white", linestyle='--', lw=0.7, alpha=0.5, transform=ax1.get_transform(wcs_optical))
 
     ax1.set_ylabel('Decl.')
@@ -838,9 +880,9 @@ def gaussian_grad_magnitude(
 
     # --- Colorbars: the first one also covers the profile, and their labels line up ---
     cbars = [
-        add_side_colorbar(fig, im1, ax1, "Surface Brightness\n[cts s$^{-1}$ deg$^{-2}$]", top_ax=axp),
-        add_side_colorbar(fig, im2, ax2, "Gradient Magnitude\n[cts s$^{-1}$ deg$^{-3}$]"),
-        add_side_colorbar(fig, im3, ax3, "Unsharp Brightness\n[cts s$^{-1}$ deg$^{-2}$]"),
+        add_side_colorbar(fig, im1, ax1, f"Surface Brightness\n[{brightness_power}{unit} deg$^{{-2}}$]", top_ax=axp),
+        add_side_colorbar(fig, im2, ax2, f"Gradient Magnitude\n[{gradient_power}{unit} deg$^{{-3}}$]"),
+        add_side_colorbar(fig, im3, ax3, f"Unsharp Brightness\n[{unsharp_power}{unit} deg$^{{-2}}$]"),
     ]
     align_colorbar_labels(fig, cbars)
 
