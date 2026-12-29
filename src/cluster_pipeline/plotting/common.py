@@ -588,7 +588,7 @@ _BCG_COLORS = [
     'tab:cyan',
     'tab:pink',
     'gold',
-    'tab:orange',
+    'magenta',
     'tab:green',
     'tab:purple',
     'tab:pink',

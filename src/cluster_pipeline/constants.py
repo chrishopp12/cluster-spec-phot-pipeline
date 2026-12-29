@@ -186,7 +186,7 @@ DEFAULT_RADIUS_ARCMIN = 2.5  # Subcluster member-assignment radius in arcmin
 
 DEFAULT_COLORS = [
     "white", "tab:green", "tab:purple", "tab:cyan", "tab:pink",
-    "gold", "tab:orange", "tab:green", "tab:purple", "tab:pink",
+    "gold", "magenta", "tab:green", "tab:purple", "tab:pink",
 ]
 
 DEFAULT_LABELS = [
