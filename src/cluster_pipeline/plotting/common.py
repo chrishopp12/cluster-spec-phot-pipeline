@@ -318,18 +318,34 @@ def finalize_figure(
     save_plots: bool = False,
     save_path: str | None | os.PathLike = None,
     filename: str | None = None,
-    bbox_inches: str | None = "tight",
 ) -> None:
-    # bbox_inches: defaults to "tight" (crops whitespace) for every figure. Pass
-    # None for figures whose composition is already hand-tuned AND that carry a
-    # colorbar placed in figure/divider coordinates: the tight-bbox crop remaps
-    # absolute positions in the PDF backend and misrenders the colorbar QuadMesh
-    # (the gradient lands in the wrong corner while the cax frame stays put).
+    """Save a figure at the size it was drawn, optionally show it, then close it.
+
+    Parameters
+    ----------
+    fig : plt.Figure
+        The figure.
+    show_plots : bool
+        Display the figure. [default: False]
+    save_plots : bool
+        Save the figure as PDF. [default: False]
+    save_path : str or os.PathLike or None
+        Directory or full path to save to. [default: None]
+    filename : str or None
+        Filename to use when save_path is a directory. [default: None]
+
+    Notes
+    -----
+    The page is never cropped, because cropping changes the width and with it
+    the printed size of the text. A warning names any figure whose contents
+    run past an edge.
+    """
     save_file = resolve_save_path(save_plots, save_path, filename)
 
     if save_file:
         save_file = Path(save_file)
         save_file.parent.mkdir(parents=True, exist_ok=True)
+        _warn_if_cut_off(fig, save_file.name)
 
         # Stage to a guaranteed-local temp dir, then move into final location.
         with tempfile.TemporaryDirectory() as td:
@@ -337,7 +353,7 @@ def finalize_figure(
 
             # Avoid Type3 embedding path; keep PDF output consistent
             with mpl.rc_context({"pdf.fonttype": 42, "ps.fonttype": 42}):
-                fig.savefig(staged, dpi=DEFAULT_DPI, bbox_inches=bbox_inches)
+                fig.savefig(staged, dpi=DEFAULT_DPI)
 
             shutil.move(str(staged), str(save_file))
 
@@ -350,6 +366,22 @@ def finalize_figure(
 
     if save_plots or show_plots:
         plt.close(fig)
+
+
+def _warn_if_cut_off(fig: plt.Figure, name: str) -> None:
+    """Print a warning when something in a figure runs past the page."""
+    fig.canvas.draw()   # sky labels have no final position until they are drawn
+    width, height = fig.get_size_inches()
+    drawn = fig.get_tightbbox()
+    overrun = {
+        "left": -drawn.x0,
+        "bottom": -drawn.y0,
+        "right": drawn.x1 - width,
+        "top": drawn.y1 - height,
+    }
+    edges = [edge for edge, inches in overrun.items() if inches > 0.01]
+    if edges:
+        print(f"  [WARNING] {name}: cut off at the {' and '.join(edges)}")
 
 
 def make_simple_wcs(ra_min, ra_max, dec_min, dec_max, npix):
