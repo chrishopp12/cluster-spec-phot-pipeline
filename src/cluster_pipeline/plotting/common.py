@@ -105,17 +105,36 @@ IMAGE_MARGINS = {"left": 0.76, "right": 0.12, "bottom": 0.48, "top": 0.06}
 COLORBAR_MARGINS = {**IMAGE_MARGINS, "right": 0.82}
 
 
-def setup_plot_style():
-    """Set default matplotlib rcParams for publication figures.
+def setup_plot_style() -> None:
+    """Set matplotlib rcParams for figures drawn at their printed size.
 
     Call from CLI entry points, not at import time.
     """
-    plt.rcParams['font.family'] = 'serif'
-    plt.rcParams['font.size'] = 16
-    plt.rcParams['axes.labelsize'] = 16
-    plt.rcParams['axes.titlesize'] = 14
-    plt.rcParams['xtick.labelsize'] = 14
-    plt.rcParams['ytick.labelsize'] = 14
+    plt.rcParams.update({
+        "font.family": "STIXGeneral",
+        "mathtext.fontset": "stix",
+        "font.size": SMALL_SIZE_PT,
+        "figure.labelsize": LABEL_SIZE_PT,
+        "axes.labelsize": LABEL_SIZE_PT,
+        "axes.titlesize": LABEL_SIZE_PT,
+        "axes.linewidth": 0.6,
+        "lines.linewidth": 1.0,
+        "patch.linewidth": 0.6,
+        "xtick.labelsize": TICK_SIZE_PT,
+        "ytick.labelsize": TICK_SIZE_PT,
+        "xtick.major.width": 0.6,
+        "ytick.major.width": 0.6,
+        "xtick.major.size": 2.5,
+        "ytick.major.size": 2.5,
+        "legend.fontsize": SMALL_SIZE_PT,
+        "legend.fancybox": False,
+        "legend.edgecolor": "0.5",
+        "legend.framealpha": 1.0,
+        "figure.dpi": DEFAULT_SCREEN_DPI,
+        "savefig.dpi": DEFAULT_DPI,
+        "pdf.fonttype": 42,
+        "ps.fonttype": 42,
+    })
 
 
 def panel_grid(
